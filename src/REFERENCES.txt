@@ -1,0 +1,102 @@
+Literature behind the TULIP core
+================================
+
+Every published method that the code in src/ implements, the files that implement it, and its source. The same references
+are cited in the headers of the files (block "References") and in the user guide (docs/tulip_user_guide.pdf). Problem-specific data (rates, cross sections, spectra) are cited in each problem directory.
+
+Method                                                                                                Implemented in                                                        References
+----------------------------------------------------------------------------------------------------  --------------------------------------------------------------------  -----------------------------------------------------------------------------
+Block-structured adaptive mesh, MPI decomposition, ghost cells, flux registers, plotfiles             AmrMultifluidSolver.H/.cpp, SolverLevels.cpp, SolverPlotfileIO.cpp    Zhang et al. 2019; Zhang et al. 2021; Message Passing Interface Forum 2021
+Adaptive mesh refinement, subcycling in time, conservative refluxing at coarse-fine faces             SolverLevels.cpp, SolverTimeStepper.cpp, SolverRHS.cpp                Berger & Oliger 1984; Berger & Colella 1989
+Cell-centred finite-volume method, CFL condition, von Neumann stability                               SolverRHS.cpp, SolverTimeStepper.cpp                                  LeVeque 2002; Toro 2009
+Piecewise-linear (MUSCL) reconstruction of the primitive variables                                    Reconstruction.H, SolverDetail.H                                      van Leer 1979
+Slope limiters: minmod, van Leer, monotonized central                                                 Reconstruction.H                                                      Roe 1986; van Leer 1974; van Leer 1977
+HLL flux of the species and of the bulk plasma                                                        PlasmaRiemann.H, SolverDetail.H                                       Harten et al. 1983
+Signal speeds of HLL; positivity with bounding speeds                                                 PlasmaRiemann.H                                                       Davis 1988; Einfeldt et al. 1991
+GLM divergence cleaning (exact (B_n, psi) solution, damping lambda = alpha c_h / h)                   PlasmaRiemann.H, SolverTimeStepper.cpp                                Dedner et al. 2002; Mignone & Tzeferacos 2010
+Rescaling psi with c_h when the cleaning speed changes (tulip.glm_energy)                             SolverTimeStepper.cpp                                                 Tricco et al. 2016
+Energy carried by the cleaning field psi^2/(2 c_h^2) (tulip.glm_energy = conserved)                   SolverTimeStepper.cpp, SolverFloorsEnergy.cpp                         Derigs et al. 2018; Tricco & Price 2012
+Static background field B = B0 + B1 (stress and energy of B1 only)                                    PlasmaRiemann.H, SolverRHS.cpp                                        Tanaka 1994; Powell et al. 1999
+Multi-ion MHD: force on the ions with a massless electron fluid, ion-ion (gyro) coupling              PlasmaRiemann.H, GyroCoupling.H, SolverFloorsEnergy.cpp               Glocer et al. 2009; Toth et al. 2012
+Two-stage strong-stability-preserving Runge-Kutta method (SSP-RK2)                                    SolverTimeStepper.cpp, SourceManager.H                                Shu & Osher 1988; Gottlieb et al. 2001
+Symmetric (Strang) splitting of the stiff sources; order reduction for stiff couplings                SolverTimeStepper.cpp, SourceManager.H                                Strang 1968; Sportisse 2000; Oran & Boris 2001
+Stiff integration: CVODE (BDF, modified Newton, dense solver, difference-quotient Jacobian)           SundialsOdeSolver.H/.cpp                                              Hindmarsh et al. 2005; Gardner et al. 2022; Hairer & Wanner 1996
+Explicit Heun-Euler pre-step with embedded error estimate (tulip.ode_optimise)                        SundialsOdeSolver.cpp                                                 Hairer et al. 1993
+RKL2 super time stepping of the ambipolar diffusion (tulip.ambipolar_sts)                             SolverTimeStepper.cpp, SolverDetail.H                                 Meyer et al. 2014
+Total-energy correction; pressure positivity of total-energy MHD at low beta; dual energy (not used)  SolverFloorsEnergy.cpp                                                Balsara & Spicer 1999; Bryan et al. 1995
+Immersed bodies (state-masked staircase cells), as the internal boundaries of PLUTO                   SolverBoundaries.cpp                                                  Mittal & Iaccarino 2005; Mignone et al. 2007
+Absorbing (sponge) layers                                                                             AbsorbingLayerSource.H                                                Israeli & Orszag 1981; Colonius 2004
+Collisions between drifting Maxwellians (momentum, frictional heating, thermal relaxation)            MultiFluidCollisionEngine.H                                           Burgers 1969; Schunk 1977; Schunk & Nagy 2009
+Effective collision speed; momentum and energy transfer of reactions (centre-of-mass rule)            MultiFluidCollisionEngine.H, ReactionTransfer.H                       Draine 1986
+Charge exchange: each product keeps the particles of its reactant (inherit rule)                      ReactionTransfer.H, ReactionNetwork.H                                 Pauls et al. 1995; Meier & Shumlak 2012
+Electron fluid: entropy instead of energy; ambipolar field                                            ElectronPressure.H, AmbipolarSplitSource.H                            Ressler et al. 2015; Pannekoek 1922; Rosseland 1924
+Electron-species energy exchange; Coulomb rates of the templates                                      ElectronThermalExchangeSource.H, Templates/ProblemPhysicsTemplates.H  Braginskii 1965; Schunk & Nagy 2009; Richardson 2019
+Photon-conserving ray transport and photoabsorption                                                   RayTransportX.H, PhotoionizationEngine.H                              Abel et al. 1999; Mellema et al. 2006; Friedrich et al. 2012
+Photoelectron heating efficiency and secondary ionizations (hook)                                     PhotoionizationEngine.H, PhotoHooks.H                                 Shull & van Steenberg 1985; Gillet et al. 2023
+Photoionization cross sections, recombination physics (used by the examples)                          PhotoChemistry.H, Templates/ProblemPhysicsTemplates.H                 Verner et al. 1996; Osterbrock & Ferland 2006
+Physical constants and astronomical standards                                                         Core/Units.H                                                          Tiesinga et al. 2021; Prsa et al. 2016; International Astronomical Union 2012
+
+References
+----------
+
+- Abel, T., Norman, M. L., & Madau, P. 1999, The Astrophysical Journal, 523, 66. doi:10.1086/307739
+- Balsara, D. S., & Spicer, D. S. 1999, Journal of Computational Physics, 149, 270. doi:10.1006/jcph.1998.6153
+- Berger, M. J., & Oliger, J. 1984, Journal of Computational Physics, 53, 484. doi:10.1016/0021-9991(84)90073-1
+- Berger, M. J., & Colella, P. 1989, Journal of Computational Physics, 82, 64. doi:10.1016/0021-9991(89)90035-1
+- Braginskii, S. I. 1965, in Reviews of Plasma Physics (Consultants Bureau), 205-311
+- Bryan, G. L., et al. 1995, Computer Physics Communications, 89, 149. doi:10.1016/0010-4655(94)00191-4
+- Burgers, J. M. 1969, Flow Equations for Composite Gases (Academic Press)
+- Colonius, T. 2004, Annual Review of Fluid Mechanics, 36, 315. doi:10.1146/annurev.fluid.36.050802.121930
+- Davis, S. F. 1988, SIAM Journal on Scientific and Statistical Computing, 9, 445. doi:10.1137/0909030
+- Dedner, A., et al. 2002, Journal of Computational Physics, 175, 645. doi:10.1006/jcph.2001.6961
+- Derigs, D., et al. 2018, Journal of Computational Physics, 364, 420. doi:10.1016/j.jcp.2018.03.002
+- Draine, B. T. 1986, Monthly Notices of the Royal Astronomical Society, 220, 133. doi:10.1093/mnras/220.1.133
+- Einfeldt, B., et al. 1991, Journal of Computational Physics, 92, 273. doi:10.1016/0021-9991(91)90211-3
+- Friedrich, M. M., et al. 2012, Monthly Notices of the Royal Astronomical Society, 421, 2232. doi:10.1111/j.1365-2966.2012.20449.x
+- Gardner, D. J., et al. 2022, ACM Transactions on Mathematical Software, 48, 31. doi:10.1145/3539801
+- Gillet, A., Garcia Munoz, A., & Strugarek, A. 2023, Astronomy & Astrophysics, 680, A33. doi:10.1051/0004-6361/202347066
+- Glocer, A., et al. 2009, Journal of Geophysical Research, 114, A12203. doi:10.1029/2009JA014418
+- Gottlieb, S., Shu, C., & Tadmor, E. 2001, SIAM Review, 43, 89. doi:10.1137/s003614450036757x
+- Hairer, E., Norsett, S. P., & Wanner, G. 1993, Solving Ordinary Differential Equations I: Nonstiff Problems, 2nd edn. (Springer). doi:10.1007/978-3-540-78862-1
+- Hairer, E., & Wanner, G. 1996, Solving Ordinary Differential Equations II: Stiff and Differential-Algebraic Problems, 2nd edn. (Springer)
+- Harten, A., Lax, P. D., & van Leer, B. 1983, SIAM Review, 25, 35. doi:10.1137/1025002
+- Hindmarsh, A. C., et al. 2005, ACM Transactions on Mathematical Software, 31, 363. doi:10.1145/1089014.1089020
+- International Astronomical Union 2012, Resolution B2 on the re-definition of the astronomical unit of length, XXVIII General
+  Assembly of the IAU, Beijing, https://www.iau.org/static/resolutions/IAU2012_English.pdf
+- Israeli, M., & Orszag, S. A. 1981, Journal of Computational Physics, 41, 115. doi:10.1016/0021-9991(81)90082-6
+- LeVeque, R. J. 2002, Finite Volume Methods for Hyperbolic Problems (Cambridge University Press)
+- Meier, E. T., & Shumlak, U. 2012, Physics of Plasmas, 19, 072508. doi:10.1063/1.4736975
+- Mellema, G., et al. 2006, New Astronomy, 11, 374. doi:10.1016/j.newast.2005.09.004
+- Message Passing Interface Forum 2021, MPI: A Message-Passing Interface Standard, Version 4.0, https://www.mpi-forum.org/docs/mpi-4.0/mpi40-report.pdf
+- Meyer, C. D., Balsara, D. S., & Aslam, T. D. 2014, Journal of Computational Physics, 257, 594. doi:10.1016/j.jcp.2013.08.021
+- Mignone, A., et al. 2007, The Astrophysical Journal Supplement Series, 170, 228. doi:10.1086/513316
+- Mignone, A., & Tzeferacos, P. 2010, Journal of Computational Physics, 229, 2117. doi:10.1016/j.jcp.2009.11.026
+- Mittal, R., & Iaccarino, G. 2005, Annual Review of Fluid Mechanics, 37, 239. doi:10.1146/annurev.fluid.37.061903.175743
+- Oran, E. S., & Boris, J. P. 2001, Numerical Simulation of Reactive Flow, 2nd edn. (Cambridge University Press)
+- Osterbrock, D. E., & Ferland, G. J. 2006, Astrophysics of Gaseous Nebulae and Active Galactic Nuclei, 2nd edn. (University Science Books)
+- Pannekoek, A. 1922, Bulletin of the Astronomical Institutes of the Netherlands, 1, 107
+- Pauls, H. L., Zank, G. P., & Williams, L. L. 1995, Journal of Geophysical Research, 100, 21595. doi:10.1029/95ja02023
+- Powell, K. G., et al. 1999, Journal of Computational Physics, 154, 284. doi:10.1006/jcph.1999.6299
+- Prsa, A., et al. 2016, The Astronomical Journal, 152, 41. doi:10.3847/0004-6256/152/2/41
+- Ressler, S. M., et al. 2015, Monthly Notices of the Royal Astronomical Society, 454, 1848. doi:10.1093/mnras/stv2084
+- Richardson, A. S. 2019, 2019 NRL Plasma Formulary (Naval Research Laboratory)
+- Roe, P. L. 1986, Annual Review of Fluid Mechanics, 18, 337. doi:10.1146/annurev.fl.18.010186.002005
+- Rosseland, S. 1924, Monthly Notices of the Royal Astronomical Society, 84, 720. doi:10.1093/mnras/84.9.720
+- Schunk, R. W. 1977, Reviews of Geophysics and Space Physics, 15, 429. doi:10.1029/rg015i004p00429
+- Schunk, R. W., & Nagy, A. F. 2009, Ionospheres: Physics, Plasma Physics, and Chemistry, 2nd edn. (Cambridge University Press)
+- Shu, C., & Osher, S. 1988, Journal of Computational Physics, 77, 439. doi:10.1016/0021-9991(88)90177-5
+- Shull, J. M., & van Steenberg, M. E. 1985, The Astrophysical Journal, 298, 268. doi:10.1086/163605
+- Sportisse, B. 2000, Journal of Computational Physics, 161, 140. doi:10.1006/jcph.2000.6495
+- Strang, G. 1968, SIAM Journal on Numerical Analysis, 5, 506. doi:10.1137/0705041
+- Tanaka, T. 1994, Journal of Computational Physics, 111, 381. doi:10.1006/jcph.1994.1071
+- Tiesinga, E., et al. 2021, Reviews of Modern Physics, 93, 025010. doi:10.1103/revmodphys.93.025010
+- Toro, E. F. 2009, Riemann Solvers and Numerical Methods for Fluid Dynamics: A Practical Introduction, 3rd edn. (Springer)
+- Toth, G., et al. 2012, Journal of Computational Physics, 231, 870. doi:10.1016/j.jcp.2011.02.006
+- Tricco, T. S., & Price, D. J. 2012, Journal of Computational Physics, 231, 7214. doi:10.1016/j.jcp.2012.06.039
+- Tricco, T. S., Price, D. J., & Bate, M. R. 2016, Journal of Computational Physics, 322, 326. doi:10.1016/j.jcp.2016.06.053
+- van Leer, B. 1974, Journal of Computational Physics, 14, 361. doi:10.1016/0021-9991(74)90019-9
+- van Leer, B. 1977, Journal of Computational Physics, 23, 276. doi:10.1016/0021-9991(77)90095-x
+- van Leer, B. 1979, Journal of Computational Physics, 32, 101. doi:10.1016/0021-9991(79)90145-1
+- Verner, D. A., et al. 1996, The Astrophysical Journal, 465, 487. doi:10.1086/177435
+- Zhang, W., et al. 2019, Journal of Open Source Software, 4, 1370. doi:10.21105/joss.01370
+- Zhang, W., et al. 2021, International Journal of High Performance Computing Applications, 35, 508. doi:10.1177/10943420211022811

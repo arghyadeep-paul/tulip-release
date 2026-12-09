@@ -1,0 +1,91 @@
+# =====================================================================================================================
+# Example chemistry file of the template problem: the two fluids of the template (H+, H) with the hydrogen processes of a
+# photoionized gas. TULIP chemistry file, format 2 (user guide, chapter "The TULIP Chemistry File"). Units fixed per key:
+# u, eV, K, cm, g, s.
+#
+# The template does not read this file as it is: physics.cpp registers the species and implements the hooks in C++. To use
+# the file instead, follow "Using the chemistry file" at the top of physics.cpp. Copy the blocks you need into the file of a
+# new problem and give every block the reference of its data.
+# =====================================================================================================================
+
+[network]
+format = 2
+title  = hydrogen, two fluids (H+, H): template example
+source = the references of the blocks
+
+# Ionization energy of H: the limit 109678.77174 cm^-1, converted with 1 eV = 8065.543937 cm^-1
+[constants]
+ref = NIST ASD (Kramida et al. 2024): H I ionization limit; CODATA 2018 (Tiesinga et al. 2021): 1 eV = 8065.543937 cm^-1
+I_H = 109678.77174/8065.543937
+
+# The order of the [species] blocks is the order of the fluids (icbc.cpp: species 0 is H+, species 1 is H). Without an electron
+# model the H+ fluid carries its electron: thermal = 2 (pressure 2 n k T).
+[species H+]
+mass    = 1.008
+charge  = 1
+gamma   = 5/3
+element = H
+thermal = 2
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight of H; the electron mass is neglected
+
+[species H]
+mass           = 1.008
+charge         = 0
+gamma          = 5/3
+element        = H
+polarizability = 4.5*a0^3
+ref            = CIAAW 2021 (Prohaska et al. 2022); polarizability exact (Landau & Lifshitz 1977)
+
+# Collisional ionization and case-B recombination at the electron temperature (temperature = te, the default; without an
+# electron model the mixture temperature). The ionization takes I_H from the electrons.
+[reaction coll_ionization]
+equation        = H + e- => H+ + e- + e-
+rate            = KOOIJ_CEN 5.85e-11 0.5 157809.1 1
+electron_energy = -I_H
+ref             = Cen (1992), Table 1
+
+[reaction recombination]
+equation = H+ + e- => H
+rate     = POWER 2.59e-13 -0.7 1e4
+ref      = Storey & Hummer (1995); Osterbrock & Ferland (2006): case B
+
+# Two bins with one photon energy each. The photon fluxes are the keys flux_20eV_cgs and flux_40eV_cgs of the [problem]
+# section of the deck (the same keys as ProblemSetupPhotoionization); the energy flux of a bin is its photon flux times E.
+[bin b20]
+energy = 20.0
+flux   = problem.flux_20eV_cgs*20.0*eV
+ref    = example: photon flux from the deck (key flux_20eV_cgs); replace by the spectrum of your star
+
+[bin b40]
+energy = 40.0
+flux   = problem.flux_40eV_cgs*40.0*eV
+ref    = example: photon flux from the deck (key flux_40eV_cgs); replace by the spectrum of your star
+
+[photoionization H]
+product       = H+
+cross_section = VERNER 13.60 4.298e-1 5.475e4 3.288e1 2.963 0 0 0
+threshold     = I_H
+ref           = Verner et al. (1996), Table 1
+
+# The photoelectrons heat the gas with their whole excess energy (no secondary ionizations).
+[photoelectrons]
+model = none
+ref   = example: the simplest photoelectron model (all excess energy is heat)
+
+# Cooling by recombination and by collisional excitation of H (Ly-alpha). The ionization energy of the collisional ionizations
+# is the electron_energy of the reaction and is not repeated here.
+[cooling rec_H+]
+rate      = POWER 8.70e-27 0.5 1
+times     = POWER 1 -0.2 1e3
+densities = e- * H+
+ref       = Black (1981): recombination cooling of H
+
+[cooling exc_H]
+rate      = KOOIJ_CEN 7.5e-19 0 118348 1
+densities = e- * H
+ref       = Black (1981); Cen (1992), Table 1: collisional excitation of H
+
+# H+ - H: resonant charge exchange, nu_in = 2.65e-10 n_H T_r^1/2 (1 - 0.083 log10 T_r)^2 s^-1, T_r = (T_H+ + T_H)/2 > 50 K
+[collision H+ H]
+rate = RESONANT 2.65e-10 0.083
+ref  = Schunk & Nagy (2009), Table 4.5

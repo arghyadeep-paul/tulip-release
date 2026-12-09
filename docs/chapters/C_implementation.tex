@@ -1,0 +1,122 @@
+\chapter{Implementation Details}
+\label{app:implementation}
+
+The chapters of this guide explain each part of TULIP on its own. This appendix puts the parts together. It gives the order in which a run performs its operations, from start-up to the last step, and says where each part lives in the source code. A user who wants to know exactly what happens to a cell during a step, or which file to read for a detail, will find it here.
+
+\section{The source code}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.3\textwidth}L@{}}
+\toprule
+Directory or file & Content \\
+\midrule
+\file{main.cpp} & reads the command line and the deck, creates the solver and runs it; also handles the options \code{-{}-check}, \code{-{}-help-params} and \code{-{}-grid-layout} \\
+\file{src/Core/} & the state of the fluids (\file{MultifluidState}), the species and their registry, the deck reader (\file{ParamParser.H}, \file{ParameterSet.H}), the table of solver keys (\file{CoreParameters.cpp}), the hooks and their defaults (\file{ProblemInterface.H}, \file{DefaultProblemHooks.cpp}, \file{HookCheck.cpp}), the code units (\file{Units.H}), the positivity repair (\file{Floors.H}) and the trace species (\file{TraceSpecies.H}) \\
+\file{src/Numerics/} & the solver. \file{AmrMultifluidSolver.*} hold the set-up and the main loop; the parts of the solver are in \file{SolverTimeStepper.cpp} (time stepping), \file{SolverRHS.cpp} (face fluxes and right-hand side), \file{SolverLevels.cpp} (levels, regridding, tagging), \file{SolverBoundaries.cpp} (boundaries and bodies), \file{SolverFloorsEnergy.cpp} (positivity repair, energy correction, gyro coupling), \file{SolverPlotfileIO.cpp} (plotfiles and restart) and \file{SolverRuntimeParameters.cpp} (deck keys). Further files hold the reconstruction (\file{Reconstruction.H}), the Riemann solvers (\file{PlasmaRiemann.H}, \file{RiemannSolver.H}), the gyro coupling (\file{GyroCoupling.H}), the source manager (\file{SourceManager.H}), the CVODE interface (\file{SundialsOdeSolver.*}) and the grid-layout tool (\file{GridLayout.*}) \\
+\file{src/Physics/Sources/} & the source terms and engines: collisions, reactions, photoionization, cooling, electron exchange, energy routing, gravity, Coriolis force, body forces, absorbing layers, the force split, and the engine registry \\
+\file{src/Physics/Chemistry/} & the reader of the chemistry file, its rate laws and the model that serves the hooks \\
+\file{src/Physics/Radiation/} & the photoionization set-up (\file{PhotoChemistry.H}), its hooks and the ray transport (\file{RayTransportX.H}) \\
+\file{src/Physics/Closures/} & the electron pressure \\
+\file{src/Physics/EOS/} & the ideal-gas equation of state \\
+\file{make/Tulip.mak} & the build of a problem, including the overrides of solver files \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The comments in the source files describe every function and cite the literature they follow; \file{src/REFERENCES.txt} lists these works.
+
+\section{Start-up}
+\begin{enumerate}
+    \item \file{main.cpp} reads the deck into AMReX's parameter table, translating sections into prefixes (Section~\ref{sec:deck}), and adds the \code{key=value} pairs of the command line. AMReX is initialized.
+    \item The solver reads its keys and the declared \code{[problem]} keys (\code{ProblemDeclareParameters}). A deck key \key{tulip.gravity} adds the gravity source here. A coordinate system other than Cartesian (\key{geometry.coord\_sys} $\ne0$) stops the run.
+    \item \code{ProblemSetupPhysics} chooses the species, the electron model and the modules. A deck value of \key{tulip.energy\_routing} then replaces the routing mode of the problem.
+    \item With a chemistry file, the file is read and converted with \code{ProblemCodeUnits}. Its switches are compared with those of the problem, its \code{[species]} blocks become species, and the table of \key{tulip.chemistry\_table} is written.
+    \item The species are registered: those of \code{config.addSpecies} and of the chemistry file or, if there are none, those of \code{ProblemSetupSpecies}. Every species must have a positive mass, an adiabatic index above 1 and a charge that is not negative, and must follow the rules of trace species; there may be no more species than the build allows (\code{MAX\_SPECIES}, 16 by default). The value \code{none} of \key{tulip.internal\_bc\_type} then removes the body of the problem.
+    \item The source terms are created in this order: the sources of \code{ProblemSetupSources}; the engines switched on by the problem, with the built-in ones in a fixed order (collisions, photoionization, cooling, reactions, body force) and the others in the order in which they were enabled; with evolved electrons the heat exchange between electrons and species; the force split, if one of its parts is active; and the absorbing layer. Building an engine calls its set-up hooks (\code{ProblemSetupReactions}, \code{ProblemSetupPhotoionization}).
+    \item The hook check calls every hook that the switched-on modules need (Appendix~\ref{app:hooks}). The start-up report is printed, \file{tulip\_used.inputs} is written, and every deck key must have been read by now (Section~\ref{sec:deck}).
+    \item A new run builds level 0, fills it with \code{ProblemInitCell}, tags it with \code{ProblemTagCell}, builds the next level, and so on up to \key{amr.max\_level}. The finer levels are then averaged down onto the coarser ones, the bodies are imposed, the positivity repair runs, and the first plotfile is written. A restart reads the plotfile instead (Section~\ref{sec:restart}).
+\end{enumerate}
+
+\section{One coarse step}
+Each pass of the main loop advances the whole hierarchy by one coarse step $\Delta t_0$:
+\begin{enumerate}
+    \item The speed $c_h$ of the cleaning waves is set to the largest signal speed $|u|+c_f$ over all levels. With \key{tulip.glm\_energy = conserved}, $\psi$ is rescaled by the ratio of the new to the old $c_h$.
+    \item The time step: with sub-cycling, $\Delta t_0=\min_\ell N_\ell\,\Delta t_\ell^{\rm CFL}$, where $N_\ell$ is the product of the refinement ratios up to level $\ell$ and $\Delta t_\ell^{\rm CFL}$ the CFL step of the level (Section~\ref{sec:timestep}); without sub-cycling, the smallest CFL step of all levels. The step is shortened to end exactly at \key{stop\_time} and at the next output time. A step that is not positive and finite stops the run.
+    \item The hierarchy advances by $\Delta t_0$: level 0 with sub-cycling (next section), or all levels together without it (Section~\ref{sec:impl_sync}).
+    \item The step line is printed (Section~\ref{sec:step_line}).
+    \item Every \key{amr.regrid\_int} steps, the hierarchy is regridded (Section~\ref{sec:impl_regrid}).
+    \item A plotfile is written if an output time or step was reached.
+\end{enumerate}
+
+\section{One step of a level, with sub-cycling}
+\label{sec:impl_level}
+A level $\ell$ advances from $t$ to $t+\Delta t$ as follows (Figure~\ref{fig:timestep}):
+\begin{enumerate}
+    \item First stiff half step over $\Delta t/2$ (Section~\ref{sec:impl_stiff}).
+    \item Damping of $\psi$ over $\Delta t/2$, and the first half of the ambipolar super time stepping if it is on.
+    \item The ghost cells are filled at $t$. If a finer level exists, a copy of the level is kept, from which the ghost cells of the finer level will be interpolated in time.
+    \item Fluid step over $\Delta t$ (Section~\ref{sec:impl_fluid}).
+    \item Second half of the super time stepping, and damping of $\psi$ over $\Delta t/2$.
+    \item If a finer level exists, the ghost cells are filled again, now at $t+\Delta t$. The finer level then takes $r$ steps of length $\Delta t/r$, each of them this same sequence, and the two levels are synchronized (Section~\ref{sec:impl_reflux}).
+    \item Second stiff half step over $\Delta t/2$.
+\end{enumerate}
+
+\section{The fluid step}
+\label{sec:impl_fluid}
+The fluid step is a two-stage SSP-RK2 step:
+\begin{equation*}
+\mathbf U^*=\mathbf U^n+\Delta t\,\mathbf R(\mathbf U^n),\qquad
+\mathbf U^{n+1}=\tfrac12\mathbf U^n+\tfrac12\mathbf U^*+\tfrac12\Delta t\,\mathbf R(\mathbf U^*).
+\end{equation*}
+Each stage does the following.
+\begin{enumerate}
+    \item \emph{Face fluxes.} For every face of the level:
+    \begin{enumerate}[label=(\alph*)]
+        \item the Riemann problem of the plasma as a whole: the fluxes of $\mathbf B_1$ and $\psi$, the Maxwell stress and the magnetic energy (Section~\ref{sec:numerics_overview});
+        \item the HLL flux of every species, from its reconstructed face states. With the pressure split, the pressure leaves the momentum flux of a species and is stored as a stress of its own (Section~\ref{sec:fs_rule});
+        \item with the coupled dissipation, the part of the numerical diffusion of the species masses that acts between coupled species is pooled and given back with the upwind mass fractions, and the result is limited so that no species is emptied (Section~\ref{sec:fs_dissipation});
+        \item with \key{tulip.cell\_trace}, the traces of a cell share the fluxes of the gas they follow (Section~\ref{sec:cell_trace}); then the members of a trace group share the fluxes of their group (Section~\ref{sec:trace_species});
+        \item with evolved electrons, the electron fluxes: the electron number flux $\sum_s(Z_s/m_s)F_{\rho,s}$ carries the electron entropy, and the face electron pressure enters the stress.
+    \end{enumerate}
+    With sub-cycling, the fluxes of each stage are also added to the flux registers with the weight $\Delta t/2$, so that the coarser and the finer level can later be made to agree.
+    \item \emph{Right-hand side} $\mathbf R$: the divergence of the fluxes; the magnetic force $-\nabla\cdot\mathsf M$, shared among the ion species by their charge fractions $f_s$ (or among all species by mass with the Lorentz split), and its work; with the ambipolar split, the electron-pressure force on all species by mass; with the pressure split, the sum of the pressure stresses on all species by mass (the remainders of these forces wait for the stiff step, together with the work they would have done); the explicit sources (gravity, body forces, Coriolis force, absorbing layers); with the dual energy, the work $-p\,\nabla\cdot\mathbf u$ of the internal energy; and the shock sensor of the energy correction. Cells inside bodies get a zero right-hand side.
+    \item \emph{Update} of the species, the field, the electron entropy and the total energy $\mathcal E$.
+    \item \emph{Energy correction}: where \key{tulip.energy\_correction} applies, the difference between $\mathcal E$ and the sum of its parts becomes heat (Section~\ref{sec:energy}).
+    \item \emph{Positivity repair} (Section~\ref{sec:floors}), \emph{bodies} imposed, and the ghost cells filled again for the next stage.
+\end{enumerate}
+
+\section{The synchronization of two levels}
+\label{sec:impl_reflux}
+After the finer level has caught up with level $\ell$:
+\begin{enumerate}
+    \item \emph{Average down.} Every coarse cell under the finer level takes the average of the fine cells above it: the conserved variables of every species, $\mathbf B_1$ and, with evolved electrons, the electron entropy. The cleaning scalar $\psi$ keeps its own value on each level.
+    \item \emph{Reflux.} The coarse cells next to the finer level receive the difference between the fluxes of the fine faces, summed over the fine steps, and the coarse flux they used. The species and field fluxes are corrected directly. The correction of the Maxwell stress is shared among the species as in the fluid step, by charge fraction or by mass, with its work; the corrections of the electron-pressure stress and of the pressure stresses of the pressure split are given by mass, and the work of their remainders is kept for the second stiff half step.
+    \item \emph{Energy.} The total energy is corrected by the same flux differences, and the energy correction makes the parts agree with it.
+    \item \emph{Repairs.} A species that the reflux left with negative mass takes it back from its neighbours (Section~\ref{sec:amr}); then the bodies are imposed and the positivity repair runs.
+\end{enumerate}
+
+\section{The stiff half step}
+\label{sec:impl_stiff}
+A stiff half step of level $\ell$ over $\Delta t/2$ does, in this order:
+\begin{enumerate}
+    \item in the second half step only: the gyro coupling of the ion species (Section~\ref{sec:gyro});
+    \item with photoionization, the photon transport on the whole hierarchy. Levels coarser than $\ell$, which are in the middle of their own step, enter with densities interpolated linearly in time (Section~\ref{sec:photo});
+    \item with a force split, the remainders of the forces and the withheld work are prepared;
+    \item CVODE integrates every cell that is not covered by a finer level, is not inside a body and has an active source (Section~\ref{sec:cvode}). All stiff sources of a cell are integrated together, as one system of equations;
+    \item in the first half step only: the gyro coupling;
+    \item the bodies are imposed and the positivity repair runs.
+\end{enumerate}
+The gyro coupling acts on every cell of the level, covered or not.
+
+\section{Without sub-cycling}
+\label{sec:impl_sync}
+With \key{tulip.subcycling = 0} all levels take the common step $\Delta t$, and each part of the step is done on all levels before the next part begins: the first stiff half step on every level; the damping of $\psi$ and the super time stepping; the two stages of the fluid step, in which the fluxes of all levels are computed first and every coarse face that is covered by fine faces takes their average, so that the coarse--fine boundaries are conservative without flux registers; the second halves of the super time stepping and of the damping; and the second stiff half step. After each part the finer levels are averaged down onto the coarser ones.
+
+\section{Regridding}
+\label{sec:impl_regrid}
+\begin{enumerate}
+    \item The ghost cells of every level are filled.
+    \item \code{ProblemTagCell} is called for every cell and species of each level; the tagged cells, widened by \key{amr.n\_error\_buf}, are grouped into boxes by AMReX \citep{berger1989}.
+    \item Cells that were already part of the level keep their data. The other cells of the new boxes are interpolated conservatively from the coarser level, and the positivity repair runs on them.
+    \item The hierarchy must be properly nested; otherwise the run stops.
+    \item The finer levels are averaged down, the ghost cells filled, the bodies imposed, the positivity repair applied, and the photon transport prepared for the new hierarchy.
+\end{enumerate}

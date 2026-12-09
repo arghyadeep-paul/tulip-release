@@ -1,0 +1,184 @@
+# =====================================================================================================================
+# Hydrogen escape network of Gillet, Garcia Munoz & Strugarek (2023, A&A 680, A33) as used by Gillet, Strugarek & Garcia
+# Munoz (2025, A&A 696, A64): two fluids (H+ carrying its electron, H), one gas temperature, the 20-bin SOLID spectrum,
+# the photoelectron fits of Gillet et al. (2023, Tables A.1 and A.2). TULIP chemistry file, format 2 (user guide, chapter
+# "The TULIP Chemistry File"). Units fixed per key: u, eV, K, cm, g, s.
+# =====================================================================================================================
+[network]
+format = 2
+title  = hydrogen escape (H+, H)
+source = Gillet et al. (2023, 2025)
+
+[constants]
+ref = Gillet et al. (2023): ionization energy of H, 13.6 eV (threshold, photon energies, cooling)
+I_H = 13.6
+
+# H+ carries its electron (no electron model, one gas temperature: p_H+ = 2 n k T); both fluids have the proton mass, the
+# mass unit of the model (the electron mass is neglected).
+[species H+]
+mass    = m_p/m_u
+charge  = 1
+gamma   = 5/3
+element = H
+thermal = 2
+ref     = Gillet et al. (2023, 2025): proton mass; the fluid carries its electron
+
+[species H]
+mass    = m_p/m_u
+charge  = 0
+gamma   = 5/3
+element = H
+ref     = Gillet et al. (2023, 2025): proton mass
+
+# Collisional ionization and radiative recombination of Gillet et al. (2023), at the gas temperature (temperature = te, the
+# default: the mixture temperature without an electron model, the electron temperature with evolved electrons). The ionization
+# energy taken from the electrons is the first cooling term below (as in Gillet et al. 2023), so the ionization has no
+# electron_energy.
+[reaction coll_ionization]
+equation = H + e- => H+ + e- + e-
+rate     = KOOIJ 5.83e-11 0.5 157890 1
+clamp_T  = 100 5.0e7
+ref      = Gillet et al. (2023); NUMERICAL: T clamped to 100 - 5e7 K
+
+[reaction recombination]
+equation = H+ + e- => H
+rate     = POWER 2.6e-11 -0.5 1
+clamp_T  = 100 5.0e7
+ref      = Gillet et al. (2023); NUMERICAL: T clamped to 100 - 5e7 K
+
+# SOLID spectrum of 13 December 2021 at 1 au (20 bins of 44.85 A, integrated 4.4 erg cm^-2 s^-1), scaled to the orbit of the
+# deck (problem.orbit_AU, the same number the rotating frame uses). Photon energy: the residual energy E0 of the photoelectron
+# plus I_H. Columns: centre and width of the bin [A], F_lambda at 1 au [erg cm^-2 s^-1 A^-1], H cross section [cm^2], E0 [eV].
+[table solid]
+ref     = Gillet et al. (2023), Table A.1 (SOLID spectrum of 13 Dec 2021); Gillet et al. (2025), Sect. 2.3
+columns = lambda_A,    dlambda_A,     f_lambda,        sigma,        E0_eV
+                 37.42,        44.85,    5.765e-03,    4.354e-22,       318.18
+                 82.28,        44.85,    8.932e-03,    4.626e-21,       137.29
+                127.12,        44.85,    2.244e-03,    1.706e-20,        84.07
+                171.98,        44.85,    1.117e-02,    4.224e-20,        58.59
+                216.82,        44.85,    7.605e-03,    8.466e-20,        43.66
+                261.68,        44.85,    8.649e-03,    1.488e-19,        33.84
+                306.52,        44.85,    2.167e-02,    2.392e-19,        26.90
+                351.38,        44.85,    1.039e-02,    3.603e-19,        21.73
+                396.23,        44.85,    1.513e-03,    5.166e-19,        17.73
+                441.08,        44.85,    8.782e-04,    7.127e-19,        14.55
+                485.93,        44.85,    1.789e-03,    9.529e-19,        11.95
+                530.78,        44.85,    1.017e-03,    1.242e-18,         9.79
+                575.62,        44.85,    1.578e-03,    1.584e-18,         7.97
+                620.48,        44.85,    2.238e-03,    1.984e-18,         6.41
+                665.33,        44.85,    3.252e-04,    2.446e-18,         5.06
+                710.17,        44.85,    6.474e-04,    2.975e-18,         3.88
+                755.03,        44.85,    1.159e-03,    3.575e-18,         2.84
+                799.88,        44.85,    2.047e-03,    4.250e-18,         1.92
+                844.73,        44.85,    3.242e-03,    5.006e-18,         1.10
+                889.58,        44.85,    5.218e-03,    5.847e-18,         0.36
+
+[spectrum]
+distance = problem.orbit_AU*au
+table    = solid
+energy   = E0_eV + I_H
+flux     = f_lambda*dlambda_A
+flux_at  = au
+ref      = Gillet et al. (2025), Sect. 2.3: a = 0.045 au (deck key orbit_AU); Gillet et al. (2023), Table A.1
+
+[photoionization H]
+product       = H+
+cross_section = TABLE sigma
+threshold     = I_H
+ref           = Gillet et al. (2023), Table A.1
+
+# Photoelectrons (Gillet et al. 2023, Sect. 3 and Appendix A): heating efficiency eta = exp(sum a_n (log10 x_e)^n) and
+# secondary ionizations Phi = sum b_n (log10 x_e)^n per bin, x_e = n_e / n_heavy clamped to the range of the fits; eta is
+# bounded to [0.05, 1] and Phi >= 0; a fully ionized gas (x_e >= 0.9999) has eta = 1 and Phi = 0.
+[photoelectrons]
+model         = table
+heating       = EXP_POLY_LOG10 eta_fit
+heating_clamp = 0.05 1
+secondary     = POLY_LOG10 phi_fit
+xe_range      = 1.0e-4 1
+fully_ionized = 0.9999
+energy_budget = on
+ref           = Gillet et al. (2023), Tables A.1 and A.2; NUMERICAL: the energy budget clips Phi to the photoelectron energy (the fits overspend it by up to 1.5 %)
+
+[table eta_fit]
+ref     = Gillet et al. (2023), Table A.1: heating efficiency, one row per bin of the SOLID spectrum
+columns = a4,           a3,           a2,           a1
+          -1.35400e-02, -1.62006e-01, -5.62112e-01, -1.49574e-02
+          -8.37464e-03, -1.26840e-01, -5.23466e-01, -1.23433e-01
+          -2.85578e-03, -8.40373e-02, -4.41321e-01, -1.51638e-01
+           4.07899e-03, -2.77323e-02, -3.14691e-01, -1.28329e-01
+           1.00390e-02,  2.35388e-02, -1.88274e-01, -8.88287e-02
+           1.65556e-02,  8.03644e-02, -4.26680e-02, -2.61340e-02
+           2.22694e-02,  1.34247e-01,  1.03973e-01,  4.64523e-02
+           2.34987e-02,  1.52297e-01,  1.80739e-01,  8.63249e-02
+           5.67590e-02,  4.00673e-01,  7.32612e-01,  4.08085e-01
+           3.22789e-02,  2.61629e-01,  5.21497e-01,  3.01592e-01
+          -1.18115e-02, -3.87313e-02, -4.74579e-02, -1.70320e-02
+          -1.64632e-03, -6.83948e-03, -1.01964e-02, -4.70321e-03
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+
+[table phi_fit]
+ref     = Gillet et al. (2023), Table A.2: secondary ionizations, one row per bin of the SOLID spectrum
+columns = b4,           b3,           b2,           b1
+           2.56025e-01,  2.16020e+00,  4.63252e+00, -3.01195e+00
+           9.29542e-02,  8.32825e-01,  2.11135e+00,  1.10875e-01
+           5.35083e-02,  4.98117e-01,  1.36069e+00,  3.73183e-01
+           3.10208e-02,  3.03158e-01,  8.85429e-01,  3.44192e-01
+           1.72333e-02,  1.80050e-01,  5.66767e-01,  2.65450e-01
+           6.81667e-03,  8.65500e-02,  3.17683e-01,  1.68250e-01
+           9.83333e-04,  3.01000e-02,  1.53667e-01,  9.21500e-02
+          -8.55000e-03, -5.09167e-02, -5.55500e-02, -2.58833e-02
+          -7.30833e-03, -5.26500e-02, -9.49417e-02, -5.29000e-02
+          -5.95833e-04, -5.35833e-03, -1.08042e-02, -6.34167e-03
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+                   0.0,          0.0,          0.0,          0.0
+
+# Cooling of Gillet et al. (2023, 2025): the ionization energy of the collisional ionizations and the thermal energy carried
+# by recombination, at the gas temperature (clamped as the reactions).
+[cooling coll_ionization]
+rate      = KOOIJ 5.83e-11*I_H*eV 0.5 157890 1
+densities = e- * H
+clamp_T   = 100 5.0e7
+ref       = Gillet et al. (2023); NUMERICAL: T clamped to 100 - 5e7 K
+
+[cooling recombination]
+rate      = POWER 2.6e-11 -0.5 1
+times_kT  = 0.67
+densities = e- * H+
+clamp_T   = 100 5.0e7
+ref       = Gillet et al. (2023); NUMERICAL: T clamped to 100 - 5e7 K
+
+# Ly-alpha excitation (Black 1981; Cen 1992), not in the model of Gillet et al. (2023); uncomment to add it:
+# [cooling lya]
+# rate      = KOOIJ_CEN 7.5e-19 0 118348 1
+# densities = e- * H
+# ref       = Black (1981); Cen (1992)
+
+# H+ - H: momentum and heat transfer of resonant charge exchange, nu_in = 2.65e-10 n_H T_r^1/2 (1 - 0.083 log10 T_r)^2 s^-1
+# with T_r = (T_H+ + T_H)/2 in K, valid for T_r > 50 K (Schunk & Nagy 2009, Table 4.5). Gillet et al. (2023, 2025) solve one
+# fluid and have no such parameter; this coupling keeps the two fluids together wherever both are abundant.
+[collision H+ H]
+rate = RESONANT 2.65e-10 0.083
+ref  = Schunk & Nagy (2009), Table 4.5
+
+# The runs of the TULIP code paper (CITATION.cff) used one constant cross section, nu = sigma n v_rel with sigma = 4e-15 cm^2,
+# which couples the fluids 1.1 - 1.8 times more weakly than the law above between 1e5 and 1e3 K. To reproduce them, replace
+# the block above by:
+# [collision H+ H]
+# rate = HARD_SPHERE 4.0e-15
+# ref  = TULIP code paper (CITATION.cff)

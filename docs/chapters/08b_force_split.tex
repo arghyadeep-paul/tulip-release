@@ -1,0 +1,175 @@
+\chapter{Collisionally Coupled Species: the Generic Force Split}
+\label{ch:force_split}
+
+TULIP advances every species with its own fluid equations, and couples the species through collisions and reactions in the stiff step (Strang splitting, \citealt{strang1968}). This works well for forces that accelerate all species alike, such as gravity. It works badly for forces that accelerate the species \emph{differently}, above all the gradient of each species' own partial pressure, when the species are strongly coupled by collisions.
+
+The reason is simple. In the fluid step, such a force pushes two species apart by $\Delta\mathbf a\,\Delta t$, the difference of their accelerations times the time step. Their friction, however, lets them drift apart only by about $\Delta\mathbf a/\nu$, where $\nu$ is the collision frequency. When the coupling is strong, $\nu\Delta t\gg1$, the fluid step therefore separates the species far more than physics allows, and the next stiff step has to pull them back together. The error is of order $\nu\Delta t/2$: it does not shrink where the coupling is strong, it grows with it.
+
+This chapter describes how TULIP avoids that error. The pressure split hands such forces to the stiff step, where the friction can act on them (Sections~\ref{sec:fs_rule}--\ref{sec:fs_sources}); the coupled dissipation removes a similar, purely numerical interdiffusion from the fluxes of the species (Section~\ref{sec:fs_dissipation}); the boundary slopes improve the reconstruction next to walls (Section~\ref{sec:fs_boundary}); and a diagnostic reports forces that escape the mechanism (Section~\ref{sec:fs_diagnostic}). All of these are numerical choices: none changes the physical model. The pressure split and the coupled dissipation are on by default, and they act only in problems with at least two species and the collisions on. A problem therefore needs to do nothing to use them.
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.08\textwidth}X@{}}
+\toprule
+Key (\code{[numerics]}, prefix \code{tulip.}) & Default & Meaning \\
+\midrule
+\key{pressure\_split} & 1 & the force split (Sections~\ref{sec:fs_rule}--\ref{sec:fs_sources}): the fluid step gives the pressure forces of the species, and the forces of the explicit sources, to all species by mass; the stiff step adds the remainder of every species together with the collisions. Active with at least two species and the collisions on \\
+\key{pressure\_split\_trace} & $10^{-2}$ & numerical threshold $f_{\rm tr}$: where a species holds less than this fraction of the mass of a cell (and is not a trace, Chapter~\ref{ch:trace_dual}), its pressure force in the stiff step is bounded (Eq.~\ref{eq:fs_trace}). A value $\le0$ switches the bound off \\
+\key{coupled\_dissipation} & 1 & the part of the numerical dissipation of the species mass fluxes that changes the composition is taken from the coupled gas (Section~\ref{sec:fs_dissipation}). Same conditions as the pressure split \\
+\key{boundary\_slopes} & 0 & second-order reconstruction in the boundary cells of reflective and zero-gradient faces of the domain (Section~\ref{sec:fs_boundary}) \\
+\key{warnings} & 0 & among other checks, the diagnostic of Section~\ref{sec:fs_diagnostic} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================================================
+\section{The problem}
+\label{sec:fs_problem}
+% =====================================================================================================
+Take two species $s$ and $t$, coupled by the friction $\mathbf R_s=\nu_{st}\,\mu_{st}(\mathbf u_t-\mathbf u_s)$ with $\mu_{st}=\rho_s\rho_t/(\rho_s+\rho_t)$ (Section~\ref{sec:collisions}; \citealt{burgers1969,schunk2009}), and acted on by the forces $\mathbf F_s$ and $\mathbf F_t$ per volume. Where the coupling is strong, $\nu\Delta t\gg1$, their relative velocity relaxes to the terminal drift
+\begin{equation}
+\mathbf w=\mathbf u_s-\mathbf u_t=\frac{1}{\nu_{st}\mu_{st}}\,\frac{\rho_t\mathbf F_s-\rho_s\mathbf F_t}{\rho_s+\rho_t}.
+\end{equation}
+This drift is what makes the species diffuse into each other: for the partial-pressure forces $\mathbf F_s=-\nabla p_s$ it is the mutual diffusion with a coefficient $D\propto k_BT/(m\nu)$ \citep{chapman1970}.
+
+If the fluid step applies $\mathbf F_s$ explicitly, it first gives the species the relative velocity $(\mathbf F_s/\rho_s-\mathbf F_t/\rho_t)\Delta t$ in every step, which the following stiff step then damps. The mean drift over the step is about $\nu\Delta t/2$ times the terminal one, so the diffusion of the species becomes a property of the time step rather than of the friction. The problem \file{Problems/chemistry\_slab} shows the effect: a slab of H, H$^+$, He and their ions, lit from one wall, with $\nu\Delta t\approx50$. Without the split, the ionization fraction developed layers next to the walls whose size was proportional to the time step: $+5.0$, $+2.6$ and $+0.9$\,\% at the dark wall at CFL 0.4, 0.2 and 0.1. Ten times stronger friction did not reduce them; a smaller time step did.
+
+% =====================================================================================================
+\section{The rule}
+\label{sec:fs_rule}
+% =====================================================================================================
+Consider any force of the fluid step, with the force $\mathbf F_s$ on each species of a cell, their sum $\mathbf F=\sum_s\mathbf F_s$ and the mass fractions $w_s=\rho_s/\rho$. The split hands out the force as follows:
+\begin{equation}
+\text{fluid step: } w_s\mathbf F,\qquad \text{stiff step: } \mathbf G_s=\mathbf F_s-w_s\mathbf F,\qquad \sum_s\mathbf G_s=0 .
+\label{eq:fs_rule}
+\end{equation}
+In the fluid step all species of the cell receive the same acceleration $\mathbf F/\rho$, so this step no longer pulls them apart. The remainder $\mathbf G_s$ goes to the stiff step, where CVODE integrates it together with the friction. Coupled species then reach exactly the drift that the force and the friction allow together, while species that are not coupled still receive their whole force. Both parts conserve the total momentum exactly. The rule is the Lorentz split of Section~\ref{sec:weakly_ionized} with the charge fractions $f_s$ replaced by a general $\mathbf F_s$. A force that gives every species the same acceleration, such as gravity or the tidal and centrifugal forces, has $\mathbf G_s=0$. The remainder is held fixed over a stiff half step, evaluated from the state at its start, which keeps the splitting symmetric.
+
+\paragraph{Energy.} The energy fluxes of the species still contain the whole work of the pressure. The fluid step therefore removes the work of the remainder, $\mathbf u_s\cdot\mathbf G_s$, from the energies of the species and from the target of the energy correction, and keeps a record of it. The stiff half steps put exactly that energy back: the first one an estimate from the state at its start, the second one the rest of the record. The total energy is thus conserved to round-off between regrids.
+
+% =====================================================================================================
+\section{The pressures}
+\label{sec:fs_pressures}
+% =====================================================================================================
+\paragraph{Face pressure of each species.} The HLL flux \citep{harten1983} is linear in the physical fluxes, so the pressure part of the normal momentum flux of species $s$ at a face is exactly
+\begin{equation}
+P_s=\frac{S_Rp_L-S_Lp_R}{S_R-S_L}\quad\text{for } S_L<0<S_R,
+\end{equation}
+and $p_L$ or $p_R$ when both signal speeds have the same sign. The solver takes $P_s$ out of the momentum flux of the species and keeps it as a stress of its own, whose divergence is the pressure force $\mathbf A_s=-\nabla\cdot(P_s\mathbf I)$. The momentum dissipation and the energy flux of the species are not changed.
+
+\paragraph{Fluid step.} Every species receives $w_s\mathbf A$ with $\mathbf A=\sum_s\mathbf A_s$, and the work $\mathbf u_s\cdot(\mathbf A_s-w_s\mathbf A)$ is withheld (Eq.~\ref{eq:fs_rule}).
+
+\paragraph{Signal speeds.} The HLL fluxes of the species use the signal speed $c=\max(c_s,a)$, where $a^2=(\sum_s\gamma_sp_s+\gamma_ep_e)/\rho$ is the sound speed of the coupled gas, since every species now feels the pressure of the whole gas in this step. The time step does not change, because $a$ never exceeds the largest sound speed of the species.
+
+\paragraph{Stiff step.} At the start of each stiff half step the pressure force $\mathbf A_s=-\nabla p_s$ is evaluated by central differences of the cell pressures. The stiff source then adds $\mathbf A_s-w_s\sum_j\mathbf A_j$ and its work, with the mass fractions $w_s$ of the current state of the integration.
+
+\paragraph{Trace species.} A static trace (Chapter~\ref{ch:trace_dual}) has no pressure force of its own on its tiny mass: the pressure force of its group, the sum over its members, is shared among them by mass, so their remainder $\mathbf A_s-w_s\sum_j\mathbf A_j$ is zero. A trace of the cell (\key{tulip.cell\_trace}, Section~\ref{sec:cell_trace}) receives the mass share of the force of the gas it follows, with the same effect.
+
+\paragraph{Minor species: the bound.} A species that is neither kind of trace, but holds less than the fraction $f_{\rm tr}$ (\key{tulip.pressure\_split\_trace}, default $10^{-2}$, a numerical choice) of the mass of the cell, gets in each direction the smaller of two estimates of its pressure gradient, the central difference and a logarithmic difference:
+\begin{equation}
+\label{eq:fs_trace}
+A_{s,x}=-\operatorname{minmod}\!\left(\frac{p_{s,+}-p_{s,-}}{2\Delta x},\ p_{s,0}\,\frac{\ln(p_{s,+}/p_{s,-})}{2\Delta x}\right)\qquad(\rho_s<f_{\rm tr}\rho),
+\end{equation}
+where minmod takes the argument of smaller magnitude (the two have the same sign). Divided by the density, the logarithmic form is a squared sound speed over a length, whatever $\rho_s$. The drift $A_s/(\rho_s\nu)$ that the remainder produces next to a cell where the species is abundant therefore stays bounded; with the central difference alone, the stiff integration failed there whatever its tolerances. On a smooth profile the two forms agree to $O(\Delta x^2)$, and the remainders still sum to zero for any choice of $\mathbf A_s$. Above $f_{\rm tr}$ the central difference is kept, because on abundant species the bound weakens the pressure force on the low side of a jump; in the partially ionized shock tube of test V5 below, it spoiled the monotonic approach to the coupled limit.
+
+\paragraph{Coarse--fine interfaces.} The reflux correction of the pressure stresses, $\delta P_t=\sum_s\delta P_s$, is shared by mass, $w_s\,\delta P_t$, like the force of the fluid step. The work of the remainder, $\sum_s\mathbf u_s\cdot(\delta P_s-w_s\delta P_t)$, is withheld from the energies of the species, whose flux corrections contain the whole pressure work, and added to the record of the coarse level, which its second stiff half step puts back.
+
+% =====================================================================================================
+\section{Source forces}
+\label{sec:fs_sources}
+% =====================================================================================================
+With the split on, the momentum sources $\mathbf F_s$ of the explicit source terms (gravity, body forces, and the forces that a problem adds itself) follow the same rule. The fluid step gives $w_s\sum_j\mathbf F_j$ and withholds the work of the remainder, and the stiff step adds the remainder of each species. A problem does nothing for this. A term that is not a force between the species, such as a relaxation toward a prescribed state, must return false from \code{isSpeciesForce()} and then keeps its own momentum source (Section~\ref{sec:own_sources}); the absorbing layer does so. For a force that gives every species the same acceleration, the remainder is zero up to round-off.
+
+% =====================================================================================================
+\section{The coupled dissipation}
+\label{sec:fs_dissipation}
+% =====================================================================================================
+Each species has its own HLL flux, whose mass flux contains the numerical dissipation $D_s=S_LS_R(\rho_{s,R}-\rho_{s,L})/(S_R-S_L)$. Wherever the two face states of a species differ (at a slope flattened by the limiter, in a boundary cell, or simply because a smooth profile is resolved by a finite number of cells), this term mixes coupled species at a numerical, acoustic rate, whatever their friction. With \key{tulip.coupled\_dissipation = 1}, the coupled part $\chi_sD_s$ of every species is pooled and handed back in proportion to the upwind mass fractions of the coupled species, the way single-fluid codes advect their species with the mass flux \citep{larrouturou1991}:
+\begin{equation}
+D_c=\sum_j\chi_jD_j,\qquad \hat Y_s=\frac{\chi_s\rho_s^*}{\sum_j\chi_j\rho_j^*},\qquad F_{\rho,s}\ \to\ F_{\rho,s}-\chi_sD_s+\hat Y_sD_c ,
+\end{equation}
+where $^*$ marks the face state upwind of $D_c$. The mass that this moves, $\delta m_s=\hat Y_sD_c-\chi_sD_s$, sums to zero over the species, so the total mass flux is unchanged. It carries the mean face velocity $(\rho_L\mathbf u_L+\rho_R\mathbf u_R)/(\rho_L+\rho_R)$ and the mean specific total energy $(E_L+E_R)/(\rho_L+\rho_R)$ of the species. The coupling fraction of a species is
+\begin{equation}
+\chi_s=\Big(\frac{x}{1+x}\Big)^2,\qquad x=\frac{\nu_s\Delta t}{C},\qquad \nu_s=\sum_t\nu_{st}\frac{\rho_t}{\rho_s+\rho_t},
+\end{equation}
+the same function as the fraction of the ambipolar super time stepping (Section~\ref{sec:weakly_ionized}). Here $C$ is the CFL number, $\nu_{st}$ comes from \code{ProblemCollisionRate} at the relative speed used by the collision module, and the smaller value of the two cells of the face is used. Coupled species ($\chi\to1$) are thus dissipated as one gas, while decoupled species ($\chi\to0$) keep their own dissipation. The ratio $\Delta t/C=\Delta x/c_{\max}$ is the time a signal needs to cross a cell, which is the time over which the numerical mixing acts. With $x=\nu_s\Delta t$ instead, a smaller time step would make the species look less coupled and hand back more of their own dissipation (test V1 below). Momentum exchange through reactions is not included in $\nu_s$, so $\chi_s$ is a lower bound.
+
+\paragraph{Positivity of the increments.} Across a composition front, where the density of a species jumps by orders of magnitude while that of the gas does not, the increments $\delta m_s$ could take more of a species out of the poor cell than it holds. They are therefore limited like the antidiffusive fluxes of flux-corrected transport \citep{zalesak1979}. Every cell has a factor $R_s=\min(1,\tfrac12\rho_s^B/Q_s)$, where $\rho_s^B$ is the density after the species' own fluxes alone and $Q_s$ is what the outgoing increments would take. The increments of a face are all scaled by one factor, the smallest $R_s$ of the cells they take mass from. A single factor for all species keeps the pooled mass flux intact, every flux stays conservative, and a cell keeps at least half of $\rho_s^B$.
+
+% =====================================================================================================
+\section{Boundary slopes}
+\label{sec:fs_boundary}
+% =====================================================================================================
+The ghost cells of a reflective or zero-gradient face mirror or copy the boundary cell, so the limited slope of that cell is zero and its reconstruction is first order. The face between the boundary cell and the next cell then carries a jump of about half the difference of the two cells, and each species' HLL flux turns that jump into a numerical mixing of the species next to the boundary. With \key{tulip.boundary\_slopes = 1}, the boundary cell of a reflective or zero-gradient face takes instead the one-sided slope towards its interior neighbour, limited like the other slopes. At a reflective face, the Riemann problem on the wall is solved against the mirror image of the face state, with the normal velocity reversed, so no mass crosses the wall. At a zero-gradient face, the face on the boundary itself stays first order: with a second-order state on both sides that face would have no dissipation, and in tests a subsonic inflow through it then fed itself. Periodic faces and faces between grids are not affected.
+
+% =====================================================================================================
+\section{Diagnostic}
+\label{sec:fs_diagnostic}
+% =====================================================================================================
+With \key{tulip.warnings = 1}, the solver checks once per level and coarse step whether some force still pulls coupled species apart in the fluid step. From the assembled right-hand side it computes the acceleration of every species, $\mathbf a_s=(\partial_t\mathbf m_s-\mathbf u_s\partial_t\rho_s)/\rho_s$, and its difference $\Delta\mathbf a_s$ from the mass-weighted mean of the cell. A cell is counted where $\nu_s\Delta t>2$, so that the explicit kick $|\Delta\mathbf a_s|\Delta t$ exceeds the terminal drift $|\Delta\mathbf a_s|/\nu_s$, and where the kick exceeds $10^{-3}$ of the sound speed of the species. A warning is printed when more than $10^{-3}$ of the cells of a level are counted: the first time, and then every 100 coarse steps. With every force of the fluid step split, $\Delta\mathbf a_s$ vanishes up to transport and nothing is counted, so a force added outside the rule shows up in the first step. In the chemistry slab, the diagnostic counts every cell without the pressure split (largest $\nu\Delta t=46$) and none with it.
+
+% =====================================================================================================
+\section{Verification}
+\label{sec:fs_verification}
+% =====================================================================================================
+The tests below compare three ways of integrating the same equations: \emph{unsplit} (all switches off), \emph{split} (\key{pressure\_split = 1}) and \emph{split + B} (also \key{coupled\_dissipation = 1}). Except for the chemistry slab and the escape model, the test problems are not part of the distribution: they use constant collision frequencies, so that the exact linear solutions of TULIP's equations are known.
+
+\paragraph{Regression.} With both switches off, the regression tests (\file{tests/regression}, which switch them off on the command line for this reason) give byte-identical plotfiles, and the unit tests pass.
+
+\paragraph{V1: mutual diffusion.} Two neutral fluids ($m=1$ and 4, $\rho=1$ each, $p=1$ and $0.25$, so equal temperatures) collide at a constant $\nu$ in a periodic domain. The initial state is the diffusion eigenmode of the linearized equations (including the thermal exchange), and its decay rate is fitted. $\nu$ is chosen so that $\nu\Delta t=0.1\ldots10^3$ at CFL 0.4 on 64 cells, and each case is run at CFL 0.4 and 0.1: the same physics with a four times smaller step.
+\begin{center}
+\small
+\begin{tabular}{@{}rccc@{}}
+\toprule
+$\nu\Delta t$ (CFL 0.4) & unsplit & split & split + B \\
+\midrule
+0.1 & $3.7\times10^{-3}$ / $0.08\,\%$ & $1.1\times10^{-3}$ / $0.04\,\%$ & $1.1\times10^{-3}$ / $0.04\,\%$ \\
+1 & $9.9\times10^{-2}$ / $7.0\,\%$ & $2.2\times10^{-2}$ / $0.0005\,\%$ & $1.5\times10^{-2}$ / $0.0015\,\%$ \\
+10 & $4.2$ / $68\,\%$ & $0.27$ / $1.6\,\%$ & $5.1\times10^{-2}$ / $0.27\,\%$ \\
+100 & $51$ / $72\,\%$ & $3.0$ / $8.4\,\%$ & $0.23$ / $0.92\,\%$ \\
+1000 & $516$ / $72\,\%$ & $30$ / $11\,\%$ & $1.9$ / $0.82\,\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Each entry gives the relative error of the decay rate at CFL 0.4, then the change of the rate from CFL 0.4 to 0.1. Without the split the rate saturates at $0.040$ for $\nu\Delta t\ge10$, while the exact rate falls from $7.6\times10^{-3}$ to $7.6\times10^{-5}$, and it changes with the step: the diffusion is set by the time step, not by the friction. With the split the rate no longer depends on the step where the spatial error is small ($5\times10^{-6}$ at $\nu\Delta t=1$). The remaining error is spatial: at $\nu\Delta t=100$ it falls from 3.0 to 0.32 and 0.036 on 64, 128 and 256 cells, an order of 3.2 (split + B: 0.23, 0.031 and 0.0046). It comes from the mixing of the species by their HLL fluxes, a floor of the decay rate ($2.4\times10^{-3}$ on 64 cells) that the physical rate falls below when $\nu\Delta t\gg1$. This floor changes by up to 11\,\% with the step, so the split alone misses the goal of a rate that changes by less than 2\,\% with the step. The coupled dissipation lowers the floor 15-fold, to $1.5\times10^{-4}$, and with it the change with the step, to at most 0.9\,\%. With $\chi$ computed from $x=\nu_s\Delta t$ instead of $\nu_s\Delta t/C$, the coupled dissipation made the error grow when the step was reduced (from 9 to 18\,\% at $\nu\Delta t=10$); this is why Section~\ref{sec:fs_dissipation} divides by $C$.
+
+\paragraph{V4: the chemistry slab.} This test runs the problem \file{Problems/chemistry\_slab} with the network \file{chemistry/hhe\_deuterium.chem} on 32 cells, with the MC limiter and the boundary slopes switched on. The table gives the deviation of the ionization fraction of hydrogen from the local equilibrium, which a zero-dimensional integration of the same network finds at the column of the cell.
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{unsplit} & unsplit & split \\
+\cmidrule(lr){2-4}
+cell & CFL 0.4 & CFL 0.2 & CFL 0.1 & $\Delta t\to0$ & CFL 0.4, 0.2, 0.1 \\
+\midrule
+0 (lit wall) & $-1.07\,\%$ & $-0.57\,\%$ & $-0.27\,\%$ & $+0.03\,\%$ & $+0.02\,\%$ \\
+29 & $+2.37\,\%$ & $+0.86\,\%$ & $-0.06\,\%$ & $-0.98\,\%$ & $-0.97\,\%$ \\
+31 (dark wall) & $+5.03\,\%$ & $+2.63\,\%$ & $+0.92\,\%$ & $-0.79\,\%$ & $-1.13\,\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The column $\Delta t\to0$ is the unsplit result extrapolated to a vanishing step; the split gives the same value at all three steps. The split thus reaches the limit $\Delta t\to0$ of the unsplit scheme at every step. The deviation that remains in the dark half rises smoothly from the middle of the slab ($-0.01\,\%$ at cell 16, $-0.3\,\%$ at cell 22) and is the same on 64 cells ($-1.0$ to $-1.1\,\%$ over the same depth). It is part of the converged solution, transport across the steep ionization gradient, and not a wall layer. The coupled dissipation changes the slab by less than $0.15\,\%$ and does not replace the boundary slopes: without them, the cell at the lit wall deviates by $-0.30\,\%$.
+
+\paragraph{V2: separation in a gravitating column.} A closed isothermal column ($L=2$, reflective ends, $g=1$, $k_BT=1$, $\gamma=1.0001$) holds two neutral fluids ($m=1$ and 4). It starts in the hydrostatic equilibrium of the mixture, with the common scale height $0.625$, and the species separate towards their own scale heights $k_BT/(m_sg)=1$ and $0.25$; $\nu\Delta t=10$ at CFL 0.4. The table gives the descent of the centre of mass of the heavy species by $t=40$; the full separation takes about 200 time units.
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+CFL & 0.4 & 0.2 & 0.1 & 0.05 \\
+\midrule
+unsplit & 0.11546 & 0.06853 & 0.04370 & 0.03480 \\
+split & 0.03078 & 0.03077 & 0.03077 & 0.03077 \\
+split + B & 0.03118 & 0.03117 & 0.03116 & 0.03116 \\
+\bottomrule
+\end{tabular}
+\end{center}
+At CFL 0.4 the unsplit scheme separates the species 3.3 times too fast; extrapolated to $\Delta t\to0$ with its observed order of 1.48, it gives 0.02983. The split is independent of the step to $3\times10^{-4}$ and lies within 3.2\,\% of that limit (split + B: $7.5\times10^{-4}$ and 4.5\,\%; the goal was 5\,\%).
+
+\paragraph{V3: ion--neutral sound wave.} A sound wave in an ion fluid ($m=1$) and a neutral fluid ($m=4$) of equal densities and temperatures, on 128 cells. With the split, the largest error of the complex frequency over $\nu/\omega_0=10^{-2}\ldots10^4$ is $2.4\times10^{-4}$, against $1.5\times10^{-3}$ unsplit (goal: 1\,\%). In the coupled limit ($\nu/\omega_0=10^4$, $\nu\Delta t=160$) the unsplit scheme damps the wave at $1.5\times10^{-3}\omega_0$ instead of $1.8\times10^{-5}\omega_0$ and converges at first order (errors from $8.6\times10^{-3}$ to $3.5\times10^{-4}$ on 32 to 512 cells). With the split the damping is $5.8\times10^{-5}\omega_0$ and the convergence is of second order (errors from $3.8\times10^{-3}$ to $1.4\times10^{-5}$, orders 2.2, 2.0, 1.95 and 1.96). The coupled dissipation changes these numbers by less than 1\,\%.
+
+\paragraph{V5: shocks.} A partially ionized perpendicular shock tube, with ions carrying $B_y$ and neutrals making up half of the gas each, on 512 cells, for $\nu t=0\ldots10^4$. The distances of the solution to the collisionless and to the coupled limits agree with those of the unsplit scheme within 4\,\% at every $\nu t$ (within 0.4\,\% for $\nu t\ge1$), and fall monotonically from one limit to the other. The total variation of the neutral density exceeds that of the nearer limit by at most 1.4\,\% in every configuration, as in the unsplit scheme: the remainder of a species that the collisions cannot hold within a step causes no oscillation. A steady C shock (ion to neutral density ratio 0.01, $\nu=100$) is reproduced with the same errors as without the split ($7.4\times10^{-5}$ for the neutral velocity on 1024 cells). A weighting of the pressure remainder by the coupling, which would return the remainder of weakly coupled species to the fluid step, is therefore not needed.
+
+\paragraph{V6: conservation.} A disc of the heavier neutral fluid ($m=4$, ten times denser, with a pressure jump) sits in a light one, with $\nu=10^3$ and a refined box (two levels), for 400 steps with and without sub-cycling. The masses of the species, the total energy and the total momentum change by at most $6.6\times10^{-16}$ of their values in every configuration (goal: $10^{-12}$): the withheld work, its return in the stiff steps and the reflux of the pressure stresses by mass balance exactly.
+
+\paragraph{V8: the weakly ionized gas with the split on.} The tests of the weakly ionized gas were repeated with both switches on in every run: Alfv\'en waves from decoupled ions to the coupled gas, the super time stepping, an Alfv\'en pulse through an ionization profile and a refined patch, conservation with and without sub-cycling, the options of the GLM energy, and all options together with evolved electrons. All 22 checks pass. The transverse waves give the same numbers as without the switches, the refined runs of the pulse take 497 steps instead of 489, and mass, momentum and total energy (including the electron and cleaning energies) are conserved to round-off as before.
+
+\paragraph{One step of an escape model.} \file{Problems/hydrogen\_escape\_2D} (H and H$^+$, $1280^2$ cells), from the same developed state at $t=8$, takes one step with and one without the switches. The density of H$^+$ differs by at most $4\times10^{-5}$ of its maximum and the ionization fraction by at most $5\times10^{-5}$ (mean $3\times10^{-8}$; the step itself changes it by up to $2.7\times10^{-4}$); the ion velocity differs by 0.5\,\%. The velocity of the neutral hydrogen differs by up to 12\,\% where it is a trace ($<10^{-4}$ of the hydrogen) in the ionized outflow. There the collisions bind it to the protons, and the unsplit scheme gave it the explicit kick of its own pressure; weighted by the neutral mass, the difference is $1.7\times10^{-6}$ of the neutral momentum. The step costs 3.5\,\% more with the switches.

@@ -1,0 +1,70 @@
+# ==============================================================================
+# TULIP: Solar wind - planetary magnetosphere interaction (3D, HLL + dipole B0)
+#
+#   make -j6                          (DIM = 3 by default)
+#   mpirun -np 6 ./tulip tulip.params
+#
+# Units: planet radius R_p = 1, rho_sw = 1, v_sw = 1  ->  time unit = R_p / v_sw.
+# Solar wind enters at x_lo and flows towards +x (Sun at -x). Dipole axis = +z.
+# NOTE: plotfile Bx/By/Bz contain the TOTAL magnetic field B = B0 + B1 automatically.
+# ==============================================================================
+
+[geometry]
+coord_sys   = 0
+prob_lo     = -10.0 -10.0 -10.0
+prob_hi     =  20.0  10.0  10.0
+is_periodic = 0 0 0
+
+[mesh]
+n_cell          = 120 80 80        # dx = 0.25 R_p  (~768k cells)
+max_level       = 2                # two refined levels (finest dx = 0.0625 R_p; tag_radius, amr_thresh below); 0: no AMR
+ref_ratio       = 2 2 2
+regrid_int      = 10
+blocking_factor = 8
+max_grid_size   = 40               # level 0: 12 boxes -> 2 per rank on 6 cores
+
+[time]
+cfl       = 0.3
+stop_time = 80.0
+max_step  = 200000
+
+[numerics]
+limiter   = vanleer                # use minmod for extra robustness if needed
+glm_alpha = 0.1
+
+[boundary]
+xlo = userdef                      # solar wind inflow (ProblemUserBoundary)
+xhi = outflow
+ylo = outflow
+yhi = outflow
+zlo = outflow
+zhi = outflow
+
+[obstacle]
+type = fixed                       # planet = fixed internal boundary
+
+[io]
+plot_int  = 250
+plot_file = plt_msph_
+
+[problem]
+# --- Planet & dipole -------------------------------------------------------
+planet_radius      = 1.0
+standoff           = 3.0           # target magnetopause standoff [R_p] -> sets dipole moment
+# dipole_moment    = 19.1          # (optional) override the moment directly
+dipole_core_radius = 0.5           # B0 regularised (uniform) for r < 0.5 R_p
+rho_planet         = 10.0          # density inside planet / at its surface
+# p_planet         = 0.024         # (optional) default = solar wind pressure
+rho_profile_index  = 3.0           # initial rho ~ rho_planet (R_p/r)^n around the planet
+
+# --- Solar wind & IMF ------------------------------------------------------
+rho_sw        = 1.0
+v_sw          = 1.0
+mach_sonic    = 5.0
+mach_alfven   = 5.0
+imf_clock_deg = 180.0              # 0 = northward, 180 = southward, 90 = dawn-dusk
+x_front       = -8.0               # initial position of the solar wind / IMF front
+
+# --- AMR (only used if max_level > 0) -------------------------------------
+tag_radius = 6.0
+amr_thresh = 0.3

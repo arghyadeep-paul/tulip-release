@@ -1,0 +1,28 @@
+# Electron verification problem. Default: ion-acoustic wave (mode 0), single ion, Z = 1, T_e = T_i = 1
+stop_time = 0.4
+max_step  = 100000
+
+tulip.cfl              = 0.4
+tulip.ode_optimise    = 0          # 1: explicit Heun-Euler pre-step before CVODE in cells where it meets the CVODE tolerances (default 1)
+tulip.limiter          = vanleer
+tulip.glm_alpha        = 0.1
+tulip.plot_int         = 1000000
+tulip.plot_file        = plt_electron_test
+tulip.subcycling       = 1
+
+geometry.is_periodic = 1 1 0
+geometry.coord_sys   = 0
+geometry.prob_lo     = 0.0 0.0 0.0
+geometry.prob_hi     = 1.0 0.0625 0.0625
+
+amr.n_cell          = 256 16 1
+amr.max_level       = 0
+amr.blocking_factor = 8
+amr.max_grid_size   = 64
+
+problem.mode  = 0
+problem.rho0  = 1.0
+problem.Ti    = 1.0
+problem.Te    = 1.0
+problem.amp   = 1.0e-3
+problem.nwave = 1.0

@@ -1,0 +1,1636 @@
+% =====================================================================================================
+% References of the TULIP manual. Every entry is cited in the text where the corresponding assumption,
+% equation, algorithm or constraint is introduced.
+% =====================================================================================================
+
+% ----------------------------------------------------------------------------- software frameworks
+@article{zhang2019amrex,
+  author  = {Zhang, Weiqun and Almgren, Ann and Beckner, Vince and Bell, John and Blaschke, Johannes and Chan, Cy and Day, Marcus and Friesen, Brian and Gott, Kevin and Graves, Daniel and Katz, Max P. and Myers, Andrew and Nguyen, Tan and Nonaka, Andrew and Rosso, Michele and Williams, Samuel and Zingale, Michael},
+  title   = {{AMReX}: a framework for block-structured adaptive mesh refinement},
+  journal = {Journal of Open Source Software},
+  volume  = {4},
+  number  = {37},
+  pages   = {1370},
+  year    = {2019},
+  doi     = {10.21105/joss.01370}
+}
+@article{zhang2021amrex,
+  author  = {Zhang, Weiqun and Myers, Andrew and Gott, Kevin and Almgren, Ann and Bell, John},
+  title   = {{AMReX}: Block-structured adaptive mesh refinement for multiphysics applications},
+  journal = {International Journal of High Performance Computing Applications},
+  volume  = {35},
+  number  = {6},
+  pages   = {508--526},
+  year    = {2021},
+  doi     = {10.1177/10943420211022811}
+}
+@article{hindmarsh2005sundials,
+  author  = {Hindmarsh, Alan C. and Brown, Peter N. and Grant, Keith E. and Lee, Steven L. and Serban, Radu and Shumaker, Dan E. and Woodward, Carol S.},
+  title   = {{SUNDIALS}: Suite of nonlinear and differential/algebraic equation solvers},
+  journal = {ACM Transactions on Mathematical Software},
+  volume  = {31},
+  number  = {3},
+  pages   = {363--396},
+  year    = {2005},
+  doi     = {10.1145/1089014.1089020}
+}
+@article{gardner2022sundials,
+  author  = {Gardner, David J. and Reynolds, Daniel R. and Woodward, Carol S. and Balos, Cody J.},
+  title   = {Enabling new flexibility in the {SUNDIALS} suite of nonlinear and differential/algebraic equation solvers},
+  journal = {ACM Transactions on Mathematical Software},
+  volume  = {48},
+  number  = {3},
+  pages   = {31},
+  year    = {2022},
+  doi     = {10.1145/3539801}
+}
+@article{mignone2007pluto,
+  author  = {Mignone, A. and Bodo, G. and Massaglia, S. and Matsakos, T. and Tesileanu, O. and Zanni, C. and Ferrari, A.},
+  title   = {{PLUTO}: A numerical code for computational astrophysics},
+  journal = {The Astrophysical Journal Supplement Series},
+  volume  = {170},
+  pages   = {228--242},
+  year    = {2007},
+  doi     = {10.1086/513316}
+}
+
+% ----------------------------------------------------------------------------- kinetic theory, transport, plasma physics
+@book{chapman1970,
+  author    = {Chapman, Sydney and Cowling, T. G.},
+  title     = {The Mathematical Theory of Non-uniform Gases},
+  edition   = {3rd},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {1970}
+}
+@book{burgers1969,
+  author    = {Burgers, J. M.},
+  title     = {Flow Equations for Composite Gases},
+  publisher = {Academic Press},
+  address   = {New York},
+  year      = {1969}
+}
+@article{schunk1977,
+  author  = {Schunk, R. W.},
+  title   = {Mathematical structure of transport equations for multispecies flows},
+  journal = {Reviews of Geophysics and Space Physics},
+  volume  = {15},
+  number  = {4},
+  pages   = {429--445},
+  year    = {1977},
+  doi     = {10.1029/rg015i004p00429}
+}
+@book{schunk2009,
+  author    = {Schunk, Robert W. and Nagy, Andrew F.},
+  title     = {Ionospheres: Physics, Plasma Physics, and Chemistry},
+  edition   = {2nd},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {2009}
+}
+@incollection{braginskii1965,
+  author    = {Braginskii, S. I.},
+  title     = {Transport processes in a plasma},
+  booktitle = {Reviews of Plasma Physics},
+  editor    = {Leontovich, M. A.},
+  volume    = {1},
+  pages     = {205--311},
+  publisher = {Consultants Bureau},
+  address   = {New York},
+  year      = {1965}
+}
+@book{spitzer1962,
+  author    = {Spitzer, Lyman},
+  title     = {Physics of Fully Ionized Gases},
+  edition   = {2nd},
+  publisher = {Interscience},
+  address   = {New York},
+  year      = {1962}
+}
+@book{nrl2019,
+  author    = {Richardson, A. S.},
+  title     = {2019 {NRL} Plasma Formulary},
+  publisher = {Naval Research Laboratory},
+  address   = {Washington, DC},
+  year      = {2019}
+}
+@book{chen2016,
+  author    = {Chen, Francis F.},
+  title     = {Introduction to Plasma Physics and Controlled Fusion},
+  edition   = {3rd},
+  publisher = {Springer},
+  address   = {Cham},
+  year      = {2016}
+}
+@book{goedbloed2004,
+  author    = {Goedbloed, Hans and Poedts, Stefaan},
+  title     = {Principles of Magnetohydrodynamics},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {2004}
+}
+@article{draine1986,
+  author  = {Draine, B. T.},
+  title   = {Multicomponent, reacting {MHD} flows},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  volume  = {220},
+  pages   = {133--148},
+  year    = {1986},
+  doi     = {10.1093/mnras/220.1.133}
+}
+@article{meier2012,
+  author  = {Meier, E. T. and Shumlak, U.},
+  title   = {A general nonlinear fluid model for reacting plasma-neutral mixtures},
+  journal = {Physics of Plasmas},
+  volume  = {19},
+  pages   = {072508},
+  year    = {2012},
+  doi     = {10.1063/1.4736975}
+}
+@article{khomenko2014,
+  author  = {Khomenko, E. and Collados, M. and D{\'i}az, A. and Vitas, N.},
+  title   = {Fluid description of multi-component solar partially ionized plasma},
+  journal = {Physics of Plasmas},
+  volume  = {21},
+  pages   = {092901},
+  year    = {2014},
+  doi     = {10.1063/1.4894106}
+}
+@article{pauls1995,
+  author  = {Pauls, H. L. and Zank, G. P. and Williams, L. L.},
+  title   = {Interaction of the solar wind with the local interstellar medium},
+  journal = {Journal of Geophysical Research},
+  volume  = {100},
+  number  = {A11},
+  pages   = {21595--21604},
+  year    = {1995},
+  doi     = {10.1029/95ja02023}
+}
+@article{glocer2009,
+  author  = {Glocer, A. and T{\'o}th, G. and Ma, Y. and Gombosi, T. and Zhang, J.-C. and Kistler, L. M.},
+  title   = {Multifluid Block-Adaptive-Tree Solar wind Roe-type Upwind Scheme: Magnetospheric composition and dynamics during geomagnetic storms---Initial results},
+  journal = {Journal of Geophysical Research},
+  volume  = {114},
+  pages   = {A12203},
+  year    = {2009},
+  doi     = {10.1029/2009JA014418}
+}
+@article{toth2012,
+  author  = {T{\'o}th, G. and van der Holst, B. and Sokolov, I. V. and De Zeeuw, D. L. and Gombosi, T. I. and Fang, F. and Manchester, W. B. and Meng, X. and Najib, D. and Powell, K. G. and Stout, Q. F. and Glocer, A. and Ma, Y.-J. and Opher, M.},
+  title   = {Adaptive numerical algorithms in space weather modeling},
+  journal = {Journal of Computational Physics},
+  volume  = {231},
+  pages   = {870--903},
+  year    = {2012},
+  doi     = {10.1016/j.jcp.2011.02.006}
+}
+@article{pannekoek1922,
+  author  = {Pannekoek, A.},
+  title   = {Ionization in stellar atmospheres},
+  journal = {Bulletin of the Astronomical Institutes of the Netherlands},
+  volume  = {1},
+  pages   = {107--118},
+  year    = {1922}
+}
+@article{rosseland1924,
+  author  = {Rosseland, S.},
+  title   = {Electrical state of a star},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  volume  = {84},
+  pages   = {720--728},
+  year    = {1924},
+  doi     = {10.1093/mnras/84.9.720}
+}
+@article{ressler2015,
+  author  = {Ressler, Sean M. and Tchekhovskoy, Alexander and Quataert, Eliot and Chandra, Mani and Gammie, Charles F.},
+  title   = {Electron thermodynamics in {GRMHD} simulations of low-luminosity black hole accretion},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  volume  = {454},
+  pages   = {1848--1870},
+  year    = {2015},
+  doi     = {10.1093/mnras/stv2084}
+}
+@article{ghavamian2007,
+  author  = {Ghavamian, Parviz and Laming, J. Martin and Rakowski, Cara E.},
+  title   = {A physical relationship between electron-proton temperature equilibration and {M}ach number in fast collisionless shocks},
+  journal = {The Astrophysical Journal},
+  volume  = {654},
+  pages   = {L69--L72},
+  year    = {2007},
+  doi     = {10.1086/510740}
+}
+
+% ----------------------------------------------------------------------------- MHD numerics
+@article{dedner2002,
+  author  = {Dedner, A. and Kemm, F. and Kr{\"o}ner, D. and Munz, C.-D. and Schnitzer, T. and Wesenberg, M.},
+  title   = {Hyperbolic divergence cleaning for the {MHD} equations},
+  journal = {Journal of Computational Physics},
+  volume  = {175},
+  pages   = {645--673},
+  year    = {2002},
+  doi     = {10.1006/jcph.2001.6961}
+}
+@article{mignone2010glm,
+  author  = {Mignone, A. and Tzeferacos, P.},
+  title   = {A second-order unsplit {G}odunov scheme for cell-centered {MHD}: the {CTU-GLM} scheme},
+  journal = {Journal of Computational Physics},
+  volume  = {229},
+  pages   = {2117--2138},
+  year    = {2010},
+  doi     = {10.1016/j.jcp.2009.11.026}
+}
+@article{tanaka1994,
+  author  = {Tanaka, T.},
+  title   = {Finite volume {TVD} scheme on an unstructured grid system for three-dimensional {MHD} simulation of inhomogeneous systems including strong background potential fields},
+  journal = {Journal of Computational Physics},
+  volume  = {111},
+  pages   = {381--389},
+  year    = {1994},
+  doi     = {10.1006/jcph.1994.1071}
+}
+@article{powell1999,
+  author  = {Powell, Kenneth G. and Roe, Philip L. and Linde, Timur J. and Gombosi, Tamas I. and De Zeeuw, Darren L.},
+  title   = {A solution-adaptive upwind scheme for ideal magnetohydrodynamics},
+  journal = {Journal of Computational Physics},
+  volume  = {154},
+  pages   = {284--309},
+  year    = {1999},
+  doi     = {10.1006/jcph.1999.6299}
+}
+@article{gombosi2002,
+  author  = {Gombosi, Tamas I. and T{\'o}th, G{\'a}bor and De Zeeuw, Darren L. and Hansen, Kenneth C. and Kabin, Konstantin and Powell, Kenneth G.},
+  title   = {Semirelativistic magnetohydrodynamics and physics-based convergence acceleration},
+  journal = {Journal of Computational Physics},
+  volume  = {177},
+  pages   = {176--205},
+  year    = {2002},
+  doi     = {10.1006/jcph.2002.7009}
+}
+@article{miyoshi2005,
+  author  = {Miyoshi, Takahiro and Kusano, Kanya},
+  title   = {A multi-state {HLL} approximate {R}iemann solver for ideal magnetohydrodynamics},
+  journal = {Journal of Computational Physics},
+  volume  = {208},
+  pages   = {315--344},
+  year    = {2005},
+  doi     = {10.1016/j.jcp.2005.02.017}
+}
+
+% ----------------------------------------------------------------------------- finite volumes, Riemann solvers, time integration
+@book{toro2009,
+  author    = {Toro, Eleuterio F.},
+  title     = {Riemann Solvers and Numerical Methods for Fluid Dynamics: A Practical Introduction},
+  edition   = {3rd},
+  publisher = {Springer},
+  address   = {Berlin},
+  year      = {2009}
+}
+@book{leveque2002,
+  author    = {LeVeque, Randall J.},
+  title     = {Finite Volume Methods for Hyperbolic Problems},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {2002}
+}
+@article{harten1983,
+  author  = {Harten, Amiram and Lax, Peter D. and van Leer, Bram},
+  title   = {On upstream differencing and {G}odunov-type schemes for hyperbolic conservation laws},
+  journal = {SIAM Review},
+  volume  = {25},
+  pages   = {35--61},
+  year    = {1983},
+  doi     = {10.1137/1025002}
+}
+@article{davis1988,
+  author  = {Davis, S. F.},
+  title   = {Simplified second-order {G}odunov-type methods},
+  journal = {SIAM Journal on Scientific and Statistical Computing},
+  volume  = {9},
+  pages   = {445--473},
+  year    = {1988},
+  doi     = {10.1137/0909030}
+}
+@article{einfeldt1991,
+  author  = {Einfeldt, B. and Munz, C. D. and Roe, P. L. and Sj{\"o}green, B.},
+  title   = {On {G}odunov-type methods near low densities},
+  journal = {Journal of Computational Physics},
+  volume  = {92},
+  pages   = {273--295},
+  year    = {1991},
+  doi     = {10.1016/0021-9991(91)90211-3}
+}
+@article{vanleer1974,
+  author  = {van Leer, Bram},
+  title   = {Towards the ultimate conservative difference scheme. {II}. {M}onotonicity and conservation combined in a second-order scheme},
+  journal = {Journal of Computational Physics},
+  volume  = {14},
+  pages   = {361--370},
+  year    = {1974},
+  doi     = {10.1016/0021-9991(74)90019-9}
+}
+@article{vanleer1977,
+  author  = {van Leer, Bram},
+  title   = {Towards the ultimate conservative difference scheme. {IV}. {A} new approach to numerical convection},
+  journal = {Journal of Computational Physics},
+  volume  = {23},
+  pages   = {276--299},
+  year    = {1977},
+  doi     = {10.1016/0021-9991(77)90095-x}
+}
+@article{vanleer1979,
+  author  = {van Leer, Bram},
+  title   = {Towards the ultimate conservative difference scheme. {V}. {A} second-order sequel to {G}odunov's method},
+  journal = {Journal of Computational Physics},
+  volume  = {32},
+  pages   = {101--136},
+  year    = {1979},
+  doi     = {10.1016/0021-9991(79)90145-1}
+}
+@article{roe1986,
+  author  = {Roe, P. L.},
+  title   = {Characteristic-based schemes for the {E}uler equations},
+  journal = {Annual Review of Fluid Mechanics},
+  volume  = {18},
+  pages   = {337--365},
+  year    = {1986},
+  doi     = {10.1146/annurev.fl.18.010186.002005}
+}
+@article{shu1988,
+  author  = {Shu, Chi-Wang and Osher, Stanley},
+  title   = {Efficient implementation of essentially non-oscillatory shock-capturing schemes},
+  journal = {Journal of Computational Physics},
+  volume  = {77},
+  pages   = {439--471},
+  year    = {1988},
+  doi     = {10.1016/0021-9991(88)90177-5}
+}
+@article{gottlieb2001,
+  author  = {Gottlieb, Sigal and Shu, Chi-Wang and Tadmor, Eitan},
+  title   = {Strong stability-preserving high-order time discretization methods},
+  journal = {SIAM Review},
+  volume  = {43},
+  pages   = {89--112},
+  year    = {2001},
+  doi     = {10.1137/s003614450036757x}
+}
+@article{strang1968,
+  author  = {Strang, Gilbert},
+  title   = {On the construction and comparison of difference schemes},
+  journal = {SIAM Journal on Numerical Analysis},
+  volume  = {5},
+  pages   = {506--517},
+  year    = {1968},
+  doi     = {10.1137/0705041}
+}
+@article{sportisse2000,
+  author  = {Sportisse, Bruno},
+  title   = {An analysis of operator splitting techniques in the stiff case},
+  journal = {Journal of Computational Physics},
+  volume  = {161},
+  pages   = {140--168},
+  year    = {2000},
+  doi     = {10.1006/jcph.2000.6495}
+}
+@book{oran2001,
+  author    = {Oran, Elaine S. and Boris, Jay P.},
+  title     = {Numerical Simulation of Reactive Flow},
+  edition   = {2nd},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {2001}
+}
+@book{hairer1996,
+  author    = {Hairer, Ernst and Wanner, Gerhard},
+  title     = {Solving Ordinary Differential Equations {II}: Stiff and Differential-Algebraic Problems},
+  edition   = {2nd},
+  publisher = {Springer},
+  address   = {Berlin},
+  year      = {1996}
+}
+@article{bryan1995,
+  author  = {Bryan, Greg L. and Norman, Michael L. and Stone, James M. and Cen, Renyue and Ostriker, Jeremiah P.},
+  title   = {A piecewise parabolic method for cosmological hydrodynamics},
+  journal = {Computer Physics Communications},
+  volume  = {89},
+  pages   = {149--168},
+  year    = {1995},
+  doi     = {10.1016/0010-4655(94)00191-4}
+}
+
+% ----------------------------------------------------------------------------- AMR, immersed bodies, absorbing layers
+@article{berger1984,
+  author  = {Berger, Marsha J. and Oliger, Joseph},
+  title   = {Adaptive mesh refinement for hyperbolic partial differential equations},
+  journal = {Journal of Computational Physics},
+  volume  = {53},
+  pages   = {484--512},
+  year    = {1984},
+  doi     = {10.1016/0021-9991(84)90073-1}
+}
+@article{berger1989,
+  author  = {Berger, M. J. and Colella, P.},
+  title   = {Local adaptive mesh refinement for shock hydrodynamics},
+  journal = {Journal of Computational Physics},
+  volume  = {82},
+  pages   = {64--84},
+  year    = {1989},
+  doi     = {10.1016/0021-9991(89)90035-1}
+}
+@article{mittal2005,
+  author  = {Mittal, Rajat and Iaccarino, Gianluca},
+  title   = {Immersed boundary methods},
+  journal = {Annual Review of Fluid Mechanics},
+  volume  = {37},
+  pages   = {239--261},
+  year    = {2005},
+  doi     = {10.1146/annurev.fluid.37.061903.175743}
+}
+@article{israeli1981,
+  author  = {Israeli, Moshe and Orszag, Steven A.},
+  title   = {Approximation of radiation boundary conditions},
+  journal = {Journal of Computational Physics},
+  volume  = {41},
+  pages   = {115--135},
+  year    = {1981},
+  doi     = {10.1016/0021-9991(81)90082-6}
+}
+@article{colonius2004,
+  author  = {Colonius, Tim},
+  title   = {Modeling artificial boundary conditions for compressible flow},
+  journal = {Annual Review of Fluid Mechanics},
+  volume  = {36},
+  pages   = {315--345},
+  year    = {2004},
+  doi     = {10.1146/annurev.fluid.36.050802.121930}
+}
+
+% ----------------------------------------------------------------------------- radiation and photochemistry
+@book{osterbrock2006,
+  author    = {Osterbrock, Donald E. and Ferland, Gary J.},
+  title     = {Astrophysics of Gaseous Nebulae and Active Galactic Nuclei},
+  edition   = {2nd},
+  publisher = {University Science Books},
+  address   = {Sausalito, CA},
+  year      = {2006}
+}
+@book{mihalas1984,
+  author    = {Mihalas, Dimitri and Mihalas, Barbara Weibel},
+  title     = {Foundations of Radiation Hydrodynamics},
+  publisher = {Oxford University Press},
+  address   = {New York},
+  year      = {1984}
+}
+@article{kramers1923,
+  author  = {Kramers, H. A.},
+  title   = {On the theory of {X}-ray absorption and of the continuous {X}-ray spectrum},
+  journal = {Philosophical Magazine},
+  volume  = {46},
+  pages   = {836--871},
+  year    = {1923},
+  doi     = {10.1080/14786442308565244}
+}
+@article{verner1996,
+  author  = {Verner, D. A. and Ferland, G. J. and Korista, K. T. and Yakovlev, D. G.},
+  title   = {Atomic data for astrophysics. {II}. {N}ew analytic fits for photoionization cross sections of atoms and ions},
+  journal = {The Astrophysical Journal},
+  volume  = {465},
+  pages   = {487--498},
+  year    = {1996},
+  doi     = {10.1086/177435}
+}
+@article{abel1999,
+  author  = {Abel, Tom and Norman, Michael L. and Madau, Piero},
+  title   = {Photon-conserving radiative transfer around point sources in multidimensional numerical cosmology},
+  journal = {The Astrophysical Journal},
+  volume  = {523},
+  pages   = {66--71},
+  year    = {1999},
+  doi     = {10.1086/307739}
+}
+@article{mellema2006,
+  author  = {Mellema, Garrelt and Iliev, Ilian T. and Alvarez, Marcelo A. and Shapiro, Paul R.},
+  title   = {{C$^2$-Ray}: A new method for photon-conserving transport of ionizing radiation},
+  journal = {New Astronomy},
+  volume  = {11},
+  pages   = {374--395},
+  year    = {2006},
+  doi     = {10.1016/j.newast.2005.09.004}
+}
+@article{friedrich2012,
+  author  = {Friedrich, Martina M. and Mellema, Garrelt and Iliev, Ilian T. and Shapiro, Paul R.},
+  title   = {Radiative transfer of energetic photons: {X}-rays and helium ionization in {C$^2$-Ray}},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  volume  = {421},
+  pages   = {2232--2250},
+  year    = {2012},
+  doi     = {10.1111/j.1365-2966.2012.20449.x}
+}
+@article{shull1985,
+  author  = {Shull, J. M. and van Steenberg, M. E.},
+  title   = {X-ray secondary heating and ionization in quasar emission-line clouds},
+  journal = {The Astrophysical Journal},
+  volume  = {298},
+  pages   = {268--274},
+  year    = {1985},
+  doi     = {10.1086/163605}
+}
+@article{gillet2023,
+  author  = {Gillet, A. and Garc{\'i}a Mu{\~n}oz, A. and Strugarek, A.},
+  title   = {Self-consistent simulation of photoelectrons in exoplanet winds: Faster ionisation and weaker mass-loss rates},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {680},
+  pages   = {A33},
+  year    = {2023},
+  doi     = {10.1051/0004-6361/202347066}
+}
+@article{gillet2025,
+  author  = {Gillet, A. and Strugarek, A. and Garc{\'i}a Mu{\~n}oz, A.},
+  title   = {Secondary ionisation in hot atmospheres and interactions between planetary and stellar winds},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {696},
+  pages   = {A64},
+  year    = {2025},
+  doi     = {10.1051/0004-6361/202452559}
+}
+@article{murrayclay2009,
+  author  = {Murray-Clay, Ruth A. and Chiang, Eugene I. and Murray, Norman},
+  title   = {Atmospheric escape from hot {J}upiters},
+  journal = {The Astrophysical Journal},
+  volume  = {693},
+  pages   = {23--42},
+  year    = {2009},
+  doi     = {10.1088/0004-637x/693/1/23}
+}
+
+% ----------------------------------------------------------------------------- benchmark problems
+@article{sod1978,
+  author  = {Sod, Gary A.},
+  title   = {A survey of several finite difference methods for systems of nonlinear hyperbolic conservation laws},
+  journal = {Journal of Computational Physics},
+  volume  = {27},
+  pages   = {1--31},
+  year    = {1978},
+  doi     = {10.1016/0021-9991(78)90023-2}
+}
+@article{brio1988,
+  author  = {Brio, M. and Wu, C. C.},
+  title   = {An upwind differencing scheme for the equations of ideal magnetohydrodynamics},
+  journal = {Journal of Computational Physics},
+  volume  = {75},
+  pages   = {400--422},
+  year    = {1988},
+  doi     = {10.1016/0021-9991(88)90120-9}
+}
+@article{orszag1979,
+  author  = {Orszag, Steven A. and Tang, Cha-Mei},
+  title   = {Small-scale structure of two-dimensional magnetohydrodynamic turbulence},
+  journal = {Journal of Fluid Mechanics},
+  volume  = {90},
+  pages   = {129--143},
+  year    = {1979},
+  doi     = {10.1017/s002211207900210x}
+}
+@article{gardiner2005,
+  author  = {Gardiner, Thomas A. and Stone, James M.},
+  title   = {An unsplit {G}odunov method for ideal {MHD} via constrained transport},
+  journal = {Journal of Computational Physics},
+  volume  = {205},
+  pages   = {509--539},
+  year    = {2005},
+  doi     = {10.1016/j.jcp.2004.11.016}
+}
+@article{balsara1999,
+  author  = {Balsara, Dinshaw S. and Spicer, Daniel S.},
+  title   = {A staggered mesh algorithm using high order {G}odunov fluxes to ensure solenoidal magnetic fields in magnetohydrodynamic simulations},
+  journal = {Journal of Computational Physics},
+  volume  = {149},
+  pages   = {270--292},
+  year    = {1999},
+  doi     = {10.1006/jcph.1998.6153}
+}
+
+@article{garciamunoz2025,
+  author  = {Garc{\'\i}a Mu{\~n}oz, A.},
+  title   = {Modeling helium in exoplanet atmospheres. {A} revised network with photoelectron-driven processes},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2025},
+  volume  = {698},
+  pages   = {A199},
+  doi     = {10.1051/0004-6361/202555145}
+}
+
+@article{lanotte2014,
+  author  = {Lanotte, A. A. and others},
+  title   = {A global analysis of the {GJ}~436 system},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2014},
+  volume  = {572},
+  pages   = {A73},
+  doi     = {10.1051/0004-6361/201424373}
+}
+
+@article{chung1993,
+  author  = {Chung, Y. M. and Lee, E.-M. and Masuoka, T. and Samson, James A. R.},
+  title   = {Dissociative photoionization of {H}$_2$ from 18 to 124 {eV}},
+  journal = {The Journal of Chemical Physics},
+  year    = {1993},
+  volume  = {99},
+  pages   = {885--889},
+  doi     = {10.1063/1.465352}
+}
+
+@article{nahar2010,
+  author  = {Nahar, Sultana N.},
+  title   = {Photoionization and electron--ion recombination of {He I}},
+  journal = {New Astronomy},
+  year    = {2010},
+  volume  = {15},
+  pages   = {417--426},
+  doi     = {10.1016/j.newast.2009.11.010}
+}
+
+@article{heays2017,
+  author  = {Heays, A. N. and Bosman, A. D. and van Dishoeck, E. F.},
+  title   = {Photodissociation and photoionisation of atoms and molecules of astrophysical interest},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2017},
+  volume  = {602},
+  pages   = {A105},
+  doi     = {10.1051/0004-6361/201628742}
+}
+
+@article{france2016,
+  author  = {France, K. and others},
+  title   = {The {MUSCLES} treasury survey. {I}. Motivation and overview},
+  journal = {The Astrophysical Journal},
+  year    = {2016},
+  volume  = {820},
+  pages   = {89},
+  doi     = {10.3847/0004-637x/820/2/89}
+}
+
+@book{rybicki1979,
+  author    = {Rybicki, G. B. and Lightman, A. P.},
+  title     = {Radiative Processes in Astrophysics},
+  publisher = {Wiley},
+  year      = {1979}
+}
+
+@book{svehla1962,
+  author    = {Svehla, R. A.},
+  title     = {Estimated viscosities and thermal conductivities of gases at high temperatures},
+  publisher = {NASA Technical Report R-132},
+  year      = {1962}
+}
+@article{kulsrud1969,
+  author  = {Kulsrud, R. and Pearce, W. P.},
+  title   = {The effect of wave-particle interactions on the propagation of cosmic rays},
+  journal = {The Astrophysical Journal},
+  volume  = {156},
+  pages   = {445},
+  year    = {1969},
+  doi     = {10.1086/149981}
+}
+@article{meyer2014,
+  author  = {Meyer, C. D. and Balsara, D. S. and Aslam, T. D.},
+  title   = {A stabilized {R}unge--{K}utta--{L}egendre method for explicit super-time-stepping of parabolic and mixed equations},
+  journal = {Journal of Computational Physics},
+  volume  = {257},
+  pages   = {594},
+  year    = {2014},
+  doi     = {10.1016/j.jcp.2013.08.021}
+}
+@article{derigs2018,
+  author  = {Derigs, D. and Winters, A. R. and Gassner, G. J. and Walch, S. and Bohm, M.},
+  title   = {Ideal {GLM-MHD}: About the entropy consistent nine-wave magnetic field divergence diminishing ideal magnetohydrodynamics equations},
+  journal = {Journal of Computational Physics},
+  volume  = {364},
+  pages   = {420--467},
+  year    = {2018},
+  doi     = {10.1016/j.jcp.2018.03.002}
+}
+@article{tricco2012,
+  author  = {Tricco, T. S. and Price, D. J.},
+  title   = {Constrained hyperbolic divergence cleaning for smoothed particle magnetohydrodynamics},
+  journal = {Journal of Computational Physics},
+  volume  = {231},
+  pages   = {7214--7236},
+  year    = {2012},
+  doi     = {10.1016/j.jcp.2012.06.039}
+}
+@article{tricco2016,
+  author  = {Tricco, T. S. and Price, D. J. and Bate, M. R.},
+  title   = {Constrained hyperbolic divergence cleaning in smoothed particle magnetohydrodynamics with variable cleaning speeds},
+  journal = {Journal of Computational Physics},
+  year    = {2016},
+  volume  = {322},
+  pages   = {326--344},
+  doi     = {10.1016/j.jcp.2016.06.053}
+}
+
+@incollection{ahrens2005,
+  author    = {Ahrens, James and Geveci, Berk and Law, Charles},
+  title     = {{ParaView}: An End-User Tool for Large-Data Visualization},
+  booktitle = {Visualization Handbook},
+  editor    = {Hansen, Charles D. and Johnson, Chris R.},
+  publisher = {Butterworth-Heinemann},
+  address   = {Burlington},
+  pages     = {717--731},
+  year      = {2005},
+  doi       = {10.1016/B978-012387582-2/50038-1}
+}
+
+@article{black1981,
+  author  = {Black, J. H.},
+  title   = {The physical state of primordial intergalactic clouds},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  year    = {1981},
+  volume  = {197},
+  pages   = {553--563},
+  doi     = {10.1093/mnras/197.3.553}
+}
+
+@incollection{childs2012,
+  author    = {Childs, Hank and Brugger, Eric and Whitlock, Brad and Meredith, Jeremy and Ahern, Sean and Pugmire, David and Biagas, Kathleen and Miller, Mark and Harrison, Cyrus and Weber, Gunther H. and Krishnan, Hari and Fogal, Thomas and Sanderson, Allen and Garth, Christoph and Bethel, E. Wes and Camp, David and R{\"u}bel, Oliver and Durant, Marc and Favre, Jean M. and Navr{\'a}til, Paul},
+  title     = {{VisIt}: An End-User Tool for Visualizing and Analyzing Very Large Data},
+  booktitle = {High Performance Visualization: Enabling Extreme-Scale Scientific Insight},
+  editor    = {Bethel, E. Wes and Childs, Hank and Hansen, Charles},
+  publisher = {Chapman and Hall/CRC},
+  pages     = {357--372},
+  year      = {2012},
+  doi       = {10.1201/b12985}
+}
+
+@article{falorca2026,
+  author  = {Falorca, A. and Vidotto, A. A.},
+  title   = {A self-consistent {3D} hydrodynamic model for helium transit signatures in evaporating hot {Jupiters}},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  year    = {2026},
+  volume  = {551},
+  pages   = {stag1359},
+  doi     = {10.1093/mnras/stag1359}
+}
+
+@book{hairer1993,
+  author    = {Hairer, Ernst and N{\o}rsett, Syvert P. and Wanner, Gerhard},
+  title     = {Solving Ordinary Differential Equations {I}: Nonstiff Problems},
+  edition   = {2nd},
+  publisher = {Springer},
+  address   = {Berlin},
+  series    = {Springer Series in Computational Mathematics},
+  volume    = {8},
+  year      = {1993},
+  doi       = {10.1007/978-3-540-78862-1}
+}
+
+@misc{iau2012au,
+  author       = {{International Astronomical Union}},
+  title        = {Resolution {B2} on the re-definition of the astronomical unit of length},
+  howpublished = {XXVIII General Assembly of the IAU, Beijing, \url{https://www.iau.org/static/resolutions/IAU2012_English.pdf}},
+  year         = {2012}
+}
+
+@manual{mpi2021,
+  author       = {{Message Passing Interface Forum}},
+  title        = {{MPI}: A Message-Passing Interface Standard, Version 4.0},
+  organization = {Message Passing Interface Forum},
+  year         = {2021},
+  url          = {https://www.mpi-forum.org/docs/mpi-4.0/mpi40-report.pdf}
+}
+
+@article{prsa2016,
+  author  = {Pr{\v{s}}a, Andrej and Harmanec, Petr and Torres, Guillermo and Mamajek, Eric and Asplund, Martin and Capitaine, Nicole and Christensen-Dalsgaard, J{\o}rgen and Depagne, {\'E}ric and Haberreiter, Margit and Hekker, Saskia and Hilton, James and Kopp, Greg and Kostov, Veselin and Kurtz, Donald W. and Laskar, Jacques and Mason, Brian D. and Milone, Eugene F. and Montgomery, Michele and Richards, Mercedes and Schmutz, Werner and Schou, Jesper and Stewart, Susan G.},
+  title   = {Nominal values for selected solar and planetary quantities: {IAU} 2015 {R}esolution {B3}},
+  journal = {The Astronomical Journal},
+  year    = {2016},
+  volume  = {152},
+  pages   = {41},
+  doi     = {10.3847/0004-6256/152/2/41}
+}
+
+@article{tiesinga2021,
+  author  = {Tiesinga, Eite and Mohr, Peter J. and Newell, David B. and Taylor, Barry N.},
+  title   = {{CODATA} recommended values of the fundamental physical constants: 2018},
+  journal = {Reviews of Modern Physics},
+  year    = {2021},
+  volume  = {93},
+  pages   = {025010},
+  doi     = {10.1103/revmodphys.93.025010}
+}
+
+@article{turk2011,
+  author  = {Turk, Matthew J. and Smith, Britton D. and Oishi, Jeffrey S. and Skory, Stephen and Skillman, Samuel W. and Abel, Tom and Norman, Michael L.},
+  title   = {yt: a multi-code analysis toolkit for astrophysical simulation data},
+  journal = {The Astrophysical Journal Supplement Series},
+  year    = {2011},
+  volume  = {192},
+  pages   = {9},
+  doi     = {10.1088/0067-0049/192/1/9}
+}
+
+@article{allart2019,
+  author  = {Allart, R. and Bourrier, V. and Lovis, C. and Ehrenreich, D. and Aceituno, J. and Guijarro, A. and Pepe, F. and Sing, D. K. and Spake, J. J. and Wyttenbach, A.},
+  title   = {High-resolution confirmation of an extended helium atmosphere around {WASP-107b}},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2019},
+  volume  = {623},
+  pages   = {A58},
+  doi     = {10.1051/0004-6361/201834917}
+}
+
+@article{kirk2020,
+  author  = {Kirk, James and Alam, Munazza K. and L{\'o}pez-Morales, Mercedes and Zeng, Li},
+  title   = {Confirmation of {WASP-107b's} {Extended} {Helium} {Atmosphere} with {Keck} {II/NIRSPEC}},
+  journal = {The Astronomical Journal},
+  year    = {2020},
+  volume  = {159},
+  pages   = {115},
+  doi     = {10.3847/1538-3881/ab6e66}
+}
+
+@article{loyd2016,
+  author  = {Loyd, R. O. Parke and France, Kevin and Youngblood, Allison and Schneider, Christian and Brown, Alexander and Hu, Renyu and Linsky, Jeffrey and Froning, Cynthia S. and Redfield, Seth and Rugheimer, Sarah and Tian, Feng},
+  title   = {The {MUSCLES} Treasury Survey. {III}. {X}-ray to infrared spectra of 11 {M} and {K} stars hosting planets},
+  journal = {The Astrophysical Journal},
+  year    = {2016},
+  volume  = {824},
+  pages   = {102},
+  doi     = {10.3847/0004-637x/824/2/102}
+}
+
+@article{piaulet2021,
+  author  = {Piaulet, Caroline and Benneke, Bj{\"o}rn and Rubenzahl, Ryan A. and Howard, Andrew W. and Lee, Eve J. and Thorngren, Daniel and Angus, Ruth and Peterson, Merrin and Schlieder, Joshua E. and Werner, Michael and Kreidberg, Laura and Jaouni, Tareq and Crossfield, Ian J. M. and Ciardi, David R. and Petigura, Erik A. and Livingston, John and Dressing, Courtney D. and Fulton, Benjamin J. and Beichman, Charles and Christiansen, Jessie L. and Gorjian, Varoujan and Hardegree-Ullman, Kevin K. and Krick, Jessica and Sinukoff, Evan},
+  title   = {WASP-107b's {Density} {Is} {Even} {Lower:} {A} {Case} {Study} for the {Physics} of {Planetary} {Gas} {Envelope} {Accretion} and {Orbital} {Migration}},
+  journal = {The Astronomical Journal},
+  year    = {2021},
+  volume  = {161},
+  pages   = {70},
+  doi     = {10.3847/1538-3881/abcd3c}
+}
+
+@article{sanzforcada2025,
+  author  = {Sanz-Forcada, J. and L{\'o}pez-Puertas, M. and Lamp{\'o}n, M. and Czesla, S. and Nortmann, L. and Caballero, J. A. and Zapatero Osorio, M. R. and Amado, P. J. and Murgas, F. and Orell-Miquel, J. and Pall{\'e}, E. and Quirrenbach, A. and Reiners, A. and Ribas, I. and S{\'a}nchez-L{\'o}pez, A. and Solano, E.},
+  title   = {Connection between planetary {He} {I} $\lambda$10\,830 {\AA} absorption and extreme-ultraviolet emission of planet-host stars},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2025},
+  volume  = {693},
+  pages   = {A285},
+  doi     = {10.1051/0004-6361/202451680}
+}
+
+@article{spake2018,
+  author  = {Spake, J. J. and Sing, D. K. and Evans, T. M. and Oklop{\v{c}}i{\'c}, A. and Bourrier, V. and Kreidberg, L. and Rackham, B. V. and Irwin, J. and Ehrenreich, D. and Wyttenbach, A. and Wakeford, H. R. and Zhou, Y. and Chubb, K. L. and Nikolov, N. and Goyal, J. M. and Henry, G. W. and Williamson, M. H. and Blumenthal, S. and Anderson, D. R. and Hellier, C. and Charbonneau, D. and Udry, S. and Madhusudhan, N.},
+  title   = {Helium in the eroding atmosphere of an exoplanet},
+  journal = {Nature},
+  year    = {2018},
+  volume  = {557},
+  pages   = {68--70},
+  doi     = {10.1038/s41586-018-0067-5}
+}
+
+@article{wang2021b,
+  author  = {Wang, Lile and Dai, Fei},
+  title   = {Metastable {Helium} {Absorptions} with {3D} {Hydrodynamics} and {Self-consistent} {Photochemistry.} {II.} {WASP-107b,} {Stellar} {Wind,} {Radiation} {Pressure,} and {Shear} {Instability}},
+  journal = {The Astrophysical Journal},
+  year    = {2021},
+  volume  = {914},
+  pages   = {99},
+  doi     = {10.3847/1538-4357/abf1ed}
+}
+
+@techreport{kee1996,
+  author      = {Kee, R. J. and Rupley, F. M. and Meeks, E. and Miller, J. A.},
+  title       = {{CHEMKIN-III}: {A} {FORTRAN} chemical kinetics package for the analysis of gas-phase chemical and plasma kinetics},
+  institution = {Sandia National Laboratories},
+  number      = {SAND96-8216},
+  year        = {1996},
+  doi         = {10.2172/481621}
+}
+
+@article{mcelroy2013,
+  author  = {McElroy, D. and Walsh, C. and Markwick, A. J. and Cordiner, M. A. and Smith, K. and Millar, T. J.},
+  title   = {The {UMIST} database for astrochemistry 2012},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2013},
+  volume  = {550},
+  pages   = {A36},
+  doi     = {10.1051/0004-6361/201220465}
+}
+
+@article{wakelam2012,
+  author  = {Wakelam, V. and Herbst, E. and Loison, J.-C. and Smith, I. W. M. and Chandrasekaran, V. and Pavone, B. and others},
+  title   = {A kinetic database for astrochemistry ({KIDA})},
+  journal = {The Astrophysical Journal Supplement Series},
+  year    = {2012},
+  volume  = {199},
+  pages   = {21},
+  doi     = {10.1088/0067-0049/199/1/21}
+}
+
+@article{cen1992,
+  author  = {Cen, R.},
+  title   = {A hydrodynamic approach to cosmology: methodology},
+  journal = {The Astrophysical Journal Supplement Series},
+  year    = {1992},
+  volume  = {78},
+  pages   = {341},
+  doi     = {10.1086/191630}
+}
+
+@article{hui1997,
+  author  = {Hui, L. and Gnedin, N. Y.},
+  title   = {Equation of state of the photoionized intergalactic medium},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  year    = {1997},
+  volume  = {292},
+  pages   = {27--42},
+  doi     = {10.1093/mnras/292.1.27}
+}
+
+@article{gericke2002,
+  author  = {Gericke, D. O. and Murillo, M. S. and Schlanges, M.},
+  title   = {Dense plasma temperature equilibration in the binary collision approximation},
+  journal = {Physical Review E},
+  year    = {2002},
+  volume  = {65},
+  pages   = {036418},
+  doi     = {10.1103/physreve.65.036418}
+}
+
+@article{marrero1972,
+  author  = {Marrero, T. R. and Mason, E. A.},
+  title   = {Gaseous {Diffusion} {Coefficients}},
+  journal = {Journal of Physical and Chemical Reference Data},
+  year    = {1972},
+  volume  = {1},
+  pages   = {3--118},
+  doi     = {10.1063/1.3253094}
+}
+
+@article{badnell2006,
+  author  = {Badnell, N. R.},
+  title   = {Radiative Recombination Data for Modeling Dynamic Finite-Density Plasmas},
+  journal = {The Astrophysical Journal Supplement Series},
+  volume  = {167},
+  pages   = {334--342},
+  year    = {2006},
+  doi     = {10.1086/508465}
+}
+@article{badnell2003,
+  author  = {Badnell, N. R. and O'Mullane, M. G. and Summers, H. P. and Altun, Z. and Bautista, M. A. and Colgan, J. and Gorczyca, T. W. and Mitnik, D. M. and Pindzola, M. S. and Zatsarinny, O.},
+  title   = {Dielectronic recombination data for dynamic finite-density plasmas. {I}. {G}oals and methodology},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {406},
+  pages   = {1151--1165},
+  year    = {2003},
+  doi     = {10.1051/0004-6361:20030816}
+}
+@article{voronov1997,
+  author  = {Voronov, G. S.},
+  title   = {A practical fit formula for ionization rate coefficients of atoms and ions by electron impact: {Z} = 1--28},
+  journal = {Atomic Data and Nuclear Data Tables},
+  volume  = {65},
+  pages   = {1--35},
+  year    = {1997},
+  doi     = {10.1006/adnd.1997.0732}
+}
+@article{kingdon1996,
+  author  = {Kingdon, J. B. and Ferland, G. J.},
+  title   = {Rate Coefficients for Charge Transfer between Hydrogen and the First 30 Elements},
+  journal = {The Astrophysical Journal Supplement Series},
+  volume  = {106},
+  pages   = {205},
+  year    = {1996},
+  doi     = {10.1086/192335}
+}
+@article{mazzotta1998,
+  author  = {Mazzotta, P. and Mazzitelli, G. and Colafrancesco, S. and Vittorio, N.},
+  title   = {Ionization balance for optically thin plasmas: rate coefficients for all atoms and ions of the elements {H} to {Ni}},
+  journal = {Astronomy and Astrophysics Supplement Series},
+  volume  = {133},
+  pages   = {403--409},
+  year    = {1998},
+  doi     = {10.1051/aas:1998330}
+}
+@article{savin2002,
+  author  = {Savin, Daniel Wolf},
+  title   = {Rate coefficients for {D}(1s) + {H}$^+$ $\rightleftharpoons$ {D}$^+$ + {H}(1s) charge transfer and some astrophysical implications},
+  journal = {The Astrophysical Journal},
+  volume  = {566},
+  pages   = {599--603},
+  year    = {2002},
+  doi     = {10.1086/324218}
+}
+@article{stancil1999,
+  author  = {Stancil, P. C. and Schultz, D. R. and Kimura, M. and Gu, J.-P. and Hirsch, G. and Buenker, R. J.},
+  title   = {Charge transfer in collisions of {O}$^+$ with {H} and {H}$^+$ with {O}},
+  journal = {Astronomy and Astrophysics Supplement Series},
+  volume  = {140},
+  pages   = {225--234},
+  year    = {1999},
+  doi     = {10.1051/aas:1999419}
+}
+@article{stancil1998,
+  author  = {Stancil, P. C. and Havener, C. C. and Krsti{\'c}, P. S. and Schultz, D. R. and Kimura, M. and Gu, J.-P. and Hirsch, G. and Buenker, R. J. and Zygelman, B.},
+  title   = {Charge transfer in collisions of {C}$^+$ with {H} and {H}$^+$ with {C}},
+  journal = {The Astrophysical Journal},
+  volume  = {502},
+  pages   = {1006--1009},
+  year    = {1998},
+  doi     = {10.1086/305937}
+}
+@article{huang2023,
+  author  = {Huang, Chenliang and Koskinen, Tommi and Lavvas, Panayotis and Fossati, Luca},
+  title   = {A hydrodynamic study of the escape of metal species and excited hydrogen from the atmosphere of the hot {J}upiter {WASP}-121b},
+  journal = {The Astrophysical Journal},
+  volume  = {951},
+  pages   = {123},
+  year    = {2023},
+  doi     = {10.3847/1538-4357/accd5e}
+}
+@article{huang2017,
+  author  = {Huang, Chenliang and Arras, Phil and Christie, Duncan and Li, Zhi-Yun},
+  title   = {A model of the {H}$\alpha$ and {Na} transmission spectrum of {HD} 189733b},
+  journal = {The Astrophysical Journal},
+  volume  = {851},
+  pages   = {150},
+  year    = {2017},
+  doi     = {10.3847/1538-4357/aa9b32}
+}
+@article{woods2009,
+  author  = {Woods, Thomas N. and Chamberlin, Phillip C. and Harder, Jerald W. and Hock, Rachel A. and Snow, Martin and Eparvier, Francis G. and Fontenla, Juan and McClintock, William E. and Richard, Erik C.},
+  title   = {Solar Irradiance Reference Spectra ({SIRS}) for the 2008 Whole Heliosphere Interval ({WHI})},
+  journal = {Geophysical Research Letters},
+  volume  = {36},
+  pages   = {L01101},
+  year    = {2009},
+  doi     = {10.1029/2008GL036373}
+}
+@article{genda2008,
+  author  = {Genda, Hidenori and Ikoma, Masahiro},
+  title   = {Origin of the ocean on the Earth: Early evolution of water D/H in a hydrogen-rich atmosphere},
+  journal = {Icarus},
+  volume  = {194},
+  pages   = {42--52},
+  year    = {2008},
+  doi     = {10.1016/j.icarus.2007.09.007}
+}
+@article{zahnle1986,
+  author  = {Zahnle, Kevin J. and Kasting, James F.},
+  title   = {Mass fractionation during transonic escape and implications for loss of water from Mars and Venus},
+  journal = {Icarus},
+  volume  = {68},
+  pages   = {462--480},
+  year    = {1986},
+  doi     = {10.1016/0019-1035(86)90051-5}
+}
+@article{kockarts2002,
+  author  = {Kockarts, G.},
+  title   = {Aeronomy, a 20th Century emergent science: the role of solar Lyman series},
+  journal = {Annales Geophysicae},
+  volume  = {20},
+  pages   = {585--598},
+  year    = {2002},
+  doi     = {10.5194/angeo-20-585-2002}
+}
+@article{koskinen2013a,
+  author  = {Koskinen, T.T. and Harris, M.J. and Yelle, R.V. and Lavvas, P.},
+  title   = {The escape of heavy atoms from the ionosphere of {HD}209458b. {I}. {A} photochemical-dynamical model of the thermosphere},
+  journal = {Icarus},
+  volume  = {226},
+  pages   = {1678--1694},
+  year    = {2013},
+  doi     = {10.1016/j.icarus.2012.09.027}
+}
+@article{koskinen2013b,
+  author  = {Koskinen, T.T. and Yelle, R.V. and Harris, M.J. and Lavvas, P.},
+  title   = {The escape of heavy atoms from the ionosphere of {HD}209458b. {II}. {I}nterpretation of the observations},
+  journal = {Icarus},
+  volume  = {226},
+  pages   = {1695--1708},
+  year    = {2013},
+  doi     = {10.1016/j.icarus.2012.09.026}
+}
+@article{shull1982,
+  author  = {Shull, J. M. and van Steenberg, M.},
+  title   = {The ionization equilibrium of astrophysically abundant elements},
+  journal = {The Astrophysical Journal Supplement Series},
+  volume  = {48},
+  pages   = {95},
+  year    = {1982},
+  doi     = {10.1086/190769}
+}
+@article{nahar1997a,
+  author  = {Nahar, Sultana N. and Bautista, Manuel A. and Pradhan, Anil K.},
+  title   = {Electron-Ion Recombination of Neutral Iron},
+  journal = {The Astrophysical Journal},
+  volume  = {479},
+  pages   = {497--503},
+  year    = {1997},
+  doi     = {10.1086/303874}
+}
+@article{nahar1997b,
+  author  = {Nahar, Sultana N.},
+  title   = {Electron-ion recombination of {Fe} {II}},
+  journal = {Physical Review A},
+  volume  = {55},
+  pages   = {1980--1987},
+  year    = {1997},
+  doi     = {10.1103/PhysRevA.55.1980}
+}
+@article{rutherford1972,
+  author  = {Rutherford, J. A. and Vroom, D. A.},
+  title   = {Formation of Iron Ions by Charge Transfer},
+  journal = {The Journal of Chemical Physics},
+  volume  = {57},
+  pages   = {3091--3093},
+  year    = {1972},
+  doi     = {10.1063/1.1678724}
+}
+@article{glover2007,
+  author  = {Glover, S. C. O. and Jappsen, A.-K.},
+  title   = {Star Formation at Very Low Metallicity. I. Chemistry and Cooling at Low Densities},
+  journal = {The Astrophysical Journal},
+  volume  = {666},
+  pages   = {1--19},
+  year    = {2007},
+  doi     = {10.1086/519445}
+}
+@article{zhao2004,
+  author  = {Zhao, L. B. and Stancil, P. C. and Gu, J. P. and Liebermann, H.-P. and Li, Y. and Funke, P. and Buenker, R. J. and Zygelman, B. and Kimura, M. and Dalgarno, A.},
+  title   = {Radiative charge transfer in collisions of {O} with {He}$^+$},
+  journal = {The Astrophysical Journal},
+  volume  = {615},
+  pages   = {1063--1072},
+  year    = {2004},
+  doi     = {10.1086/424729}
+}
+@article{dere1997,
+  author  = {Dere, K. P. and Landi, E. and Mason, H. E. and Monsignori Fossi, B. C. and Young, P. R.},
+  title   = {{CHIANTI} -- an atomic database for emission lines. {I}. {W}avelengths greater than 50 \AA},
+  journal = {Astronomy and Astrophysics Supplement Series},
+  volume  = {125},
+  pages   = {149--173},
+  year    = {1997},
+  doi     = {10.1051/aas:1997368}
+}
+@article{delzanna2021,
+  author  = {Del Zanna, G. and Dere, K. P. and Young, P. R. and Landi, E.},
+  title   = {{CHIANTI} -- an atomic database for emission lines. {XVI}. {V}ersion 10, further extensions},
+  journal = {The Astrophysical Journal},
+  volume  = {909},
+  pages   = {38},
+  year    = {2021},
+  doi     = {10.3847/1538-4357/abd8ce}
+}
+@article{schwerdtfeger2019,
+  author  = {Schwerdtfeger, Peter and Nagle, Jeffrey K.},
+  title   = {2018 Table of static dipole polarizabilities of the neutral elements in the periodic table},
+  journal = {Molecular Physics},
+  volume  = {117},
+  pages   = {1200--1225},
+  year    = {2019},
+  doi     = {10.1080/00268976.2018.1535143}
+}
+@article{asplund2021,
+  author  = {Asplund, M. and Amarsi, A. M. and Grevesse, N.},
+  title   = {The chemical make-up of the Sun: A 2020 vision},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {653},
+  pages   = {A141},
+  year    = {2021},
+  doi     = {10.1051/0004-6361/202140445}
+}
+@article{geiss1998,
+  author  = {Geiss, J. and Gloeckler, G.},
+  title   = {Abundances of Deuterium and Helium-3 in the Protosolar Cloud},
+  journal = {Space Science Reviews},
+  volume  = {84},
+  pages   = {239--250},
+  year    = {1998},
+  doi     = {10.1023/a:1005039822524}
+}
+@article{cherubim2024,
+  author  = {Cherubim, Collin and Wordsworth, Robin and Hu, Renyu and Shkolnik, Evgenya},
+  title   = {Strong Fractionation of Deuterium and Helium in Sub-Neptune Atmospheres along the Radius Valley},
+  journal = {The Astrophysical Journal},
+  volume  = {967},
+  pages   = {139},
+  year    = {2024},
+  doi     = {10.3847/1538-4357/ad3e77}
+}
+@article{gu2023,
+  author  = {Gu, Pin-Gao and Chen, Howard},
+  title   = {Deuterium Escape on Photoevaporating Sub-Neptunes},
+  journal = {The Astrophysical Journal Letters},
+  volume  = {953},
+  pages   = {L27},
+  year    = {2023},
+  doi     = {10.3847/2041-8213/acee01}
+}
+@article{huebner2015,
+  author  = {Huebner, W.F. and Mukherjee, J.},
+  title   = {Photoionization and photodissociation rates in solar and blackbody radiation fields},
+  journal = {Planetary and Space Science},
+  volume  = {106},
+  pages   = {11--45},
+  year    = {2015},
+  doi     = {10.1016/j.pss.2014.11.022}
+}
+@article{verner1995,
+  author  = {Verner, D. A. and Yakovlev, D. G.},
+  title   = {Analytic {FITS} for partial photoionization cross-sections},
+  journal = {Astronomy and Astrophysics Supplement Series},
+  volume  = {109},
+  pages   = {125--133},
+  year    = {1995}
+}
+@book{banks1973,
+  author    = {Banks, P. M. and Kockarts, G.},
+  title     = {Aeronomy, {P}art {B}},
+  publisher = {Academic Press},
+  address   = {New York},
+  year      = {1973}
+}
+@article{fossati2021,
+  author  = {Fossati, L. and Young, M. E. and Shulyak, D. and Koskinen, T. and Huang, C. and Cubillos, P. E. and France, K. and Sreejith, A. G.},
+  title   = {Non-local thermodynamic equilibrium effects determine the upper atmospheric temperature structure of the ultra-hot {J}upiter {KELT}-9b},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {653},
+  pages   = {A52},
+  year    = {2021},
+  doi     = {10.1051/0004-6361/202140813}
+}
+@article{garciamunoz2019,
+  author  = {Garc{\'i}a Mu{\~n}oz, A. and Schneider, P. C.},
+  title   = {Rapid escape of ultra-hot exoplanet atmospheres driven by hydrogen {B}almer absorption},
+  journal = {The Astrophysical Journal Letters},
+  volume  = {884},
+  pages   = {L43},
+  year    = {2019},
+  doi     = {10.3847/2041-8213/ab498d}
+}
+
+@article{allan2024,
+  author  = {Allan, Andrew P and Vidotto, Aline A and Villarreal D'Angelo, Carolina and Dos Santos, Leonardo A and Driessen, Florian A},
+  title   = {Evolution of helium triplet transits of close-in gas giants orbiting {K} dwarfs},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  year    = {2024},
+  volume  = {527},
+  pages   = {4657--4676},
+  doi     = {10.1093/mnras/stad3432}
+}
+@article{benjamin1999,
+  author  = {Benjamin, Robert A. and Skillman, Evan D. and Smits, Derck P.},
+  title   = {Improving {Predictions} for {Helium} {Emission} {Lines}},
+  journal = {The Astrophysical Journal},
+  year    = {1999},
+  volume  = {514},
+  pages   = {307--324},
+  doi     = {10.1086/306923}
+}
+@article{biassoni2024,
+  author  = {Biassoni, Federico and Caldiroli, Andrea and Gallo, Elena and Haardt, Francesco and Spinelli, Riccardo and Borsa, Francesco},
+  title   = {Self-consistent modeling of metastable helium exoplanet transits},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2024},
+  volume  = {682},
+  pages   = {A115},
+  doi     = {10.1051/0004-6361/202347517}
+}
+@article{bray2000,
+  author  = {Bray, I. and Burgess, A. and Fursa, D. V. and Tully, J. A.},
+  title   = {{He}$(1\,^1{\rm S}, 2\,^3{\rm S}, 2\,^1{\rm S}, 2\,^3{\rm P}\to n\,^{1,3}L)$: thermally averaged collision strengths},
+  journal = {Astronomy and Astrophysics Supplement Series},
+  year    = {2000},
+  volume  = {146},
+  pages   = {481--498},
+  doi     = {10.1051/aas:2000277}
+}
+@article{prohaska2022,
+  author  = {Prohaska, Thomas and Irrgeher, Johanna and Benefield, Jacqueline and B{\"o}hlke, John K. and Chesson, Lesley A. and Coplen, Tyler B. and Ding, Tiping and Dunn, Philip J. H. and Gr{\"o}ning, Manfred and Holden, Norman E. and Meijer, Harro A. J. and Moossen, Heiko and Possolo, Antonio and Takahashi, Yoshio and Vogl, Jochen and Walczyk, Thomas and Wang, Jun and Wieser, Michael E. and Yoneda, Shigekazu and Zhu, Xiang-Kun and Meija, Juris},
+  title   = {Standard atomic weights of the elements 2021 ({IUPAC} Technical Report)},
+  journal = {Pure and Applied Chemistry},
+  year    = {2022},
+  volume  = {94},
+  pages   = {573--600},
+  doi     = {10.1515/pac-2019-0603}
+}
+@article{caldiroli2021,
+  author  = {Caldiroli, Andrea and Haardt, Francesco and Gallo, Elena and Spinelli, Riccardo and Malsky, Isaac and Rauscher, Emily},
+  title   = {Irradiation-driven escape of primordial planetary atmospheres},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2021},
+  volume  = {655},
+  pages   = {A30},
+  doi     = {10.1051/0004-6361/202141497}
+}
+@article{draine1983,
+  author  = {Draine, B. T. and Roberge, W. G. and Dalgarno, A.},
+  title   = {Magnetohydrodynamic shock waves in molecular clouds},
+  journal = {The Astrophysical Journal},
+  year    = {1983},
+  volume  = {264},
+  pages   = {485},
+  doi     = {10.1086/160617}
+}
+@article{drake1971,
+  author  = {Drake, G. W. F.},
+  title   = {Theory of relativistic magnetic dipole transitions: lifetime of the metastable $2\,^3S$ state of the heliumlike ions},
+  journal = {Physical Review A},
+  year    = {1971},
+  volume  = {3},
+  pages   = {908--915},
+  doi     = {10.1103/physreva.3.908}
+}
+@misc{kramida2024,
+  author       = {Kramida, A. and Ralchenko, Yu. and Reader, J. and {NIST ASD Team}},
+  title        = {{NIST} Atomic Spectra Database (version 5.12)},
+  howpublished = {National Institute of Standards and Technology, Gaithersburg, MD, \url{https://physics.nist.gov/asd}},
+  year         = {2024},
+  doi          = {10.18434/T4W30F}
+}
+@article{lampon2020,
+  author  = {Lamp{\'o}n, M. and L{\'o}pez-Puertas, M. and Lara, L. M. and S{\'a}nchez-L{\'o}pez, A. and Salz, M. and Czesla, S. and Sanz-Forcada, J. and Molaverdikhani, K. and Alonso-Floriano, F. J. and Nortmann, L. and Caballero, J. A. and Bauer, F. F. and Pall{\'e}, E. and Montes, D. and Quirrenbach, A. and Nagel, E. and Ribas, I. and Reiners, A. and Amado, P. J.},
+  title   = {Modelling the {He} {I} triplet absorption at 10\,830 {\AA} in the atmosphere of {HD} 209458 b},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2020},
+  volume  = {636},
+  pages   = {A13},
+  doi     = {10.1051/0004-6361/201937175}
+}
+@article{norcross1971,
+  author  = {Norcross, D. W.},
+  title   = {Photoionization of the {He} metastable states},
+  journal = {Journal of Physics B: Atomic and Molecular Physics},
+  year    = {1971},
+  volume  = {4},
+  pages   = {652--657},
+  doi     = {10.1088/0022-3700/4/5/006}
+}
+@article{oklopcic2018,
+  author  = {Oklop{\v{c}}i{\'c}, Antonija and Hirata, Christopher M.},
+  title   = {A new window into escaping exoplanet atmospheres: 10830 {\AA} line of helium},
+  journal = {The Astrophysical Journal},
+  year    = {2018},
+  volume  = {855},
+  pages   = {L11},
+  doi     = {10.3847/2041-8213/aaada9}
+}
+@article{pinto2008,
+  author  = {Pinto, C. and Galli, D.},
+  title   = {Three-fluid plasmas in star formation. {II}. {M}omentum transfer rate coefficients},
+  journal = {Astronomy \& Astrophysics},
+  year    = {2008},
+  volume  = {484},
+  pages   = {17--28},
+  doi     = {10.1051/0004-6361:20078819}
+}
+@article{roberge1982,
+  author  = {Roberge, W. and Dalgarno, A.},
+  title   = {The formation and destruction of {HeH$^+$} in astrophysical plasmas},
+  journal = {The Astrophysical Journal},
+  year    = {1982},
+  volume  = {255},
+  pages   = {489},
+  doi     = {10.1086/159849}
+}
+@article{storey1995,
+  author  = {Storey, P. J. and Hummer, D. G.},
+  title   = {Recombination line intensities for hydrogenic ions -- {IV}. {T}otal recombination coefficients and machine-readable tables for {Z}=1 to 8},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  year    = {1995},
+  volume  = {272},
+  pages   = {41--48},
+  doi     = {10.1093/mnras/272.1.41}
+}
+@article{yan1998,
+  author  = {Yan, Zong-Chao and Babb, J. F.},
+  title   = {Long-range interactions of metastable helium atoms},
+  journal = {Physical Review A},
+  year    = {1998},
+  volume  = {58},
+  pages   = {1247--1252},
+  doi     = {10.1103/physreva.58.1247}
+}
+@article{zygelman1989,
+  author  = {Zygelman, B. and Dalgarno, A. and Kimura, M. and Lane, N. F.},
+  title   = {Radiative and nonradiative charge transfer in {He$^+$} + {H} collisions at low energy},
+  journal = {Physical Review A},
+  year    = {1989},
+  volume  = {40},
+  pages   = {2340--2345},
+  doi     = {10.1103/physreva.40.2340}
+}
+@article{babb2017,
+  author  = {Babb, J. F. and McLaughlin, B. M.},
+  title   = {Radiative charge transfer in collisions of {C} with {He}$^+$},
+  journal = {Journal of Physics B: Atomic, Molecular and Optical Physics},
+  volume  = {50},
+  pages   = {044003},
+  year    = {2017},
+  doi     = {10.1088/1361-6455/aa54f4}
+}
+@article{benjaffel2013,
+  author  = {Ben-Jaffel, L. and Ballester, G. E.},
+  title   = {{Hubble Space Telescope} detection of oxygen in the atmosphere of exoplanet {HD} 189733b},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {553},
+  pages   = {A52},
+  year    = {2013},
+  doi     = {10.1051/0004-6361/201221014}
+}
+@article{cubillos2020,
+  author  = {Cubillos, P. E. and Fossati, L. and Koskinen, T. and Young, M. E. and Salz, M. and France, K. and Sreejith, A. G. and Haswell, C. A.},
+  title   = {Near-ultraviolet transmission spectroscopy of {HD} 209458b: evidence of ionized iron beyond the planetary {Roche} lobe},
+  journal = {The Astronomical Journal},
+  volume  = {159},
+  pages   = {111},
+  year    = {2020},
+  doi     = {10.3847/1538-3881/ab6a0b}
+}
+@article{deibert2021,
+  author  = {Deibert, E. K. and de Mooij, E. J. W. and Jayawardhana, R. and others},
+  title   = {Detection of ionized calcium in the atmosphere of the ultra-hot {Jupiter} {WASP}-76b},
+  journal = {The Astrophysical Journal Letters},
+  volume  = {919},
+  pages   = {L15},
+  year    = {2021},
+  doi     = {10.3847/2041-8213/ac2513}
+}
+@article{dossantos2023,
+  author  = {Dos Santos, L. A. and others},
+  title   = {Hydrodynamic atmospheric escape in {HD} 189733 b: signatures of carbon and hydrogen measured with the {Hubble Space Telescope}},
+  journal = {The Astronomical Journal},
+  volume  = {166},
+  pages   = {89},
+  year    = {2023},
+  doi     = {10.3847/1538-3881/ace445}
+}
+@article{ferland2017,
+  author  = {Ferland, G. J. and Chatzikos, M. and Guzm{\'a}n, F. and others},
+  title   = {The 2017 release of {Cloudy}},
+  journal = {Revista Mexicana de Astronom{\'i}a y Astrof{\'i}sica},
+  volume  = {53},
+  pages   = {385--438},
+  year    = {2017},
+  eprint  = {1705.10877},
+  note    = {arXiv:1705.10877}
+}
+@article{fossati2010,
+  author  = {Fossati, L. and Haswell, C. A. and Froning, C. S. and others},
+  title   = {Metals in the exosphere of the highly irradiated planet {WASP}-12b},
+  journal = {The Astrophysical Journal Letters},
+  volume  = {714},
+  pages   = {L222--L227},
+  year    = {2010},
+  doi     = {10.1088/2041-8205/714/2/L222}
+}
+@article{kimura1993,
+  author  = {Kimura, M. and Dalgarno, A. and Chantranupong, L. and Li, Y. and Hirsch, G. and Buenker, R. J.},
+  title   = {Rate coefficients for charge transfer of {He}$^+$ with {C}},
+  journal = {The Astrophysical Journal},
+  volume  = {417},
+  pages   = {812},
+  year    = {1993},
+  doi     = {10.1086/173361}
+}
+@article{neufeld1987,
+  author  = {Neufeld, D. A. and Dalgarno, A.},
+  title   = {Charge transfer in collisions of doubly charged ions of iron and nickel with hydrogen atoms},
+  journal = {Physical Review A},
+  volume  = {35},
+  pages   = {3142--3144},
+  year    = {1987},
+  doi     = {10.1103/PhysRevA.35.3142}
+}
+@article{sing2019,
+  author  = {Sing, D. K. and Lavvas, P. and Ballester, G. E. and others},
+  title   = {The {Hubble Space Telescope} {PanCET} program: exospheric {Mg} {II} and {Fe} {II} in the near-ultraviolet transmission spectrum of {WASP}-121b using {Jitter} {Decorrelation}},
+  journal = {The Astronomical Journal},
+  volume  = {158},
+  pages   = {91},
+  year    = {2019},
+  doi     = {10.3847/1538-3881/ab2986}
+}
+@article{thomas1972,
+  author  = {Thomas, M. A. and Humberston, J. W.},
+  title   = {The polarizability of helium},
+  journal = {Journal of Physics B: Atomic and Molecular Physics},
+  volume  = {5},
+  pages   = {L229--L232},
+  year    = {1972},
+  doi     = {10.1088/0022-3700/5/11/002}
+}
+@article{turner2020,
+  author  = {Turner, J. D. and de Mooij, E. J. W. and Jayawardhana, R. and others},
+  title   = {Detection of ionized calcium in the atmosphere of the ultra-hot {Jupiter} {KELT}-9b},
+  journal = {The Astrophysical Journal Letters},
+  volume  = {888},
+  pages   = {L13},
+  year    = {2020},
+  doi     = {10.3847/2041-8213/ab60a9}
+}
+@article{vidalmadjar2004,
+  author  = {Vidal-Madjar, A. and D{\'e}sert, J.-M. and Lecavelier des Etangs, A. and others},
+  title   = {Detection of oxygen and carbon in the hydrodynamically escaping atmosphere of the extrasolar planet {HD} 209458b},
+  journal = {The Astrophysical Journal Letters},
+  volume  = {604},
+  pages   = {L69--L72},
+  year    = {2004},
+  doi     = {10.1086/383347}
+}
+@article{yan2019,
+  author  = {Yan, F. and Casasayas-Barris, N. and Molaverdikhani, K. and others},
+  title   = {Ionized calcium in the atmospheres of two ultra-hot exoplanets {WASP}-33b and {KELT}-9b},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {632},
+  pages   = {A69},
+  year    = {2019},
+  doi     = {10.1051/0004-6361/201936396}
+}
+@article{garciamunoz2021,
+  author  = {Garc{\'i}a Mu{\~n}oz, A. and Fossati, L. and Youngblood, A. and others},
+  title   = {A heavy molecular weight atmosphere for the super-{Earth} $\pi$ {Men} c},
+  journal = {The Astrophysical Journal Letters},
+  volume  = {907},
+  pages   = {L36},
+  year    = {2021},
+  doi     = {10.3847/2041-8213/abd9b8}
+}
+@article{linsky2010,
+  author  = {Linsky, J. L. and Yang, H. and France, K. and others},
+  title   = {Observations of mass loss from the transiting exoplanet {HD} 209458b},
+  journal = {The Astrophysical Journal},
+  volume  = {717},
+  pages   = {1291--1299},
+  year    = {2010},
+  doi     = {10.1088/0004-637X/717/2/1291}
+}
+@article{gaia2023,
+  author  = {{Gaia Collaboration} and Vallenari, A. and Brown, A. G. A. and Prusti, T. and others},
+  title   = {{Gaia} {Data} {Release} 3: summary of the content and survey properties},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {674},
+  pages   = {A1},
+  year    = {2023},
+  doi     = {10.1051/0004-6361/202243940}
+}
+@article{dyrek2024,
+  author  = {Dyrek, A. and Min, M. and Decin, L. and others},
+  title   = {{SO$_2$}, silicate clouds, but no {CH$_4$} detected in a warm {Neptune}},
+  journal = {Nature},
+  volume  = {625},
+  pages   = {51--54},
+  year    = {2024},
+  doi     = {10.1038/s41586-023-06849-0}
+}
+@book{landau1977,
+  author    = {Landau, L. D. and Lifshitz, E. M.},
+  title     = {Quantum Mechanics: Non-Relativistic Theory},
+  edition   = {3rd},
+  publisher = {Pergamon Press},
+  address   = {Oxford},
+  year      = {1977}
+}
+@article{larrouturou1991,
+  author  = {Larrouturou, B.},
+  title   = {How to preserve the mass fractions positivity when computing compressible multi-component flows},
+  journal = {Journal of Computational Physics},
+  volume  = {95},
+  pages   = {59--84},
+  year    = {1991},
+  doi     = {10.1016/0021-9991(91)90253-H}
+}
+
+
+@article{plewa1999,
+  author  = {Plewa, Tomasz and M{\"u}ller, Ewald},
+  title   = {The consistent multi-fluid advection method},
+  journal = {Astronomy \& Astrophysics},
+  volume  = {342},
+  pages   = {179--191},
+  year    = {1999}
+}
+
+@article{bryan2014,
+  author  = {{Bryan}, Greg L. and {Norman}, Michael L. and {O'Shea}, Brian W. and others},
+  title   = {{ENZO}: An Adaptive Mesh Refinement Code for Astrophysics},
+  journal = {The Astrophysical Journal Supplement Series},
+  volume  = {211},
+  pages   = {19},
+  year    = {2014},
+  doi     = {10.1088/0067-0049/211/2/19}
+}
+
+@article{zalesak1979,
+  author  = {Zalesak, Steven T.},
+  title   = {Fully multidimensional flux-corrected transport algorithms for fluids},
+  journal = {Journal of Computational Physics},
+  year    = {1979},
+  volume  = {31},
+  number  = {3},
+  pages   = {335--362},
+  doi     = {10.1016/0021-9991(79)90051-2}
+}
+

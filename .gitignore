@@ -1,0 +1,100 @@
+# macOS system files
+.DS_Store
+**/.DS_Store
+.AppleDouble
+.LSOverride
+
+# Build directories and temporary build files
+build/
+build_*/
+**/build/
+tmp_build_dir/
+**/tmp_build_dir/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.o
+*.a
+*.so
+*.dylib
+
+# Compiled Executables and Symlinks
+*.ex
+tulip
+amrex_build/
+pluto
+pluto comparison
+
+# AMReX output data (plotfiles, checkpoints, backtraces)
+**/plt*
+**/chk*
+plt*
+chk*
+Backtrace.*
+**/Backtrace.*
+*.old.*
+**/*.old.*
+*.visit
+**/*.visit
+plots.visit
+.tulip_inputs
+**/.tulip_inputs
+
+# LaTeX build artifacts (keeps .tex and final .pdf)
+docs/*.aux
+docs/**/*.aux
+docs/*.log
+docs/**/*.log
+docs/*.out
+docs/**/*.out
+docs/*.toc
+docs/**/*.toc
+docs/*.synctex.gz
+docs/**/*.synctex.gz
+
+# Python artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+.coverage
+
+# PLUTO simulation data outputs
+*.dbl
+**/*.dbl
+*.flt
+**/*.flt
+*.vtk
+**/*.vtk
+*.out
+**/*.out
+
+# Machine-specific paths and local symlinks
+amrex
+sundials
+sundials_install/
+sundials_build/
+sundials_src/
+scratch/
+souleudata/
+.tulip_inputs.*
+**/.tulip_inputs.*
+
+# Files written by builds and runs
+tulip_overrides_generated.cpp
+**/tulip_overrides_generated.cpp
+tulip_used.inputs
+**/tulip_used.inputs
+tulip.*
+!tulip.params
+!**/tulip.params
+!make/Tulip.mak
+
+# LaTeX build files of the user guide
+docs/*.fls
+docs/*.fdb_latexmk
+docs/*.bbl
+docs/*.blg

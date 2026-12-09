@@ -1,0 +1,64 @@
+# ==============================================================================
+# TULIP: Solar wind - planetary magnetosphere interaction (2D meridional plane)
+#
+#   make -j6 DIM=2
+#   mpirun -np 6 ./tulip tulip_2d.params
+#
+# Noon-midnight meridional plane: code x = Sun-planet line (Sun at -x),
+# code y = dipole axis (north), code z = dawn-dusk (out of plane). 2D line dipole.
+# NOTE: plotfile Bx/By/Bz contain the TOTAL magnetic field B = B0 + B1 automatically.
+# NOTE: only this file is read (tulip.params is not): every [problem] key the 2D run needs is listed here.
+# ==============================================================================
+
+[geometry]
+coord_sys   = 0
+prob_lo     = -10.0 -20.0
+prob_hi     =  30.0  20.0
+is_periodic = 0 0
+
+[mesh]
+n_cell          = 512 512          # dx = 0.078 R_p
+max_level       = 0
+ref_ratio       = 2
+regrid_int      = 4
+blocking_factor = 8
+max_grid_size   = 64
+
+[time]
+cfl       = 0.4
+stop_time = 60.0
+max_step  = 200000
+
+[numerics]
+limiter   = vanleer
+glm_alpha = 0.1
+
+[boundary]
+xlo = userdef
+xhi = outflow
+ylo = outflow
+yhi = outflow
+
+[obstacle]
+type = fixed
+
+[io]
+plot_int  = 500
+plot_file = plt_msph2d_
+
+[problem]
+planet_radius      = 1.0
+standoff           = 3.0
+dipole_core_radius = 0.5
+rho_planet         = 10.0
+rho_profile_index  = 3.0
+
+rho_sw        = 1.0
+v_sw          = 1.0
+mach_sonic    = 5.0
+mach_alfven   = 5.0
+imf_clock_deg = 180.0
+x_front       = -8.0
+
+tag_radius = 6.0
+amr_thresh = 0.3

@@ -1,0 +1,59 @@
+# Tulip Parameter Deck: photoionization shadow verification (AMR, immersed opaque disc)
+
+[time]
+stop_time = 0.02
+max_step  = 3
+
+[numerics]
+ode_optimise   = 0          # 1: before CVODE a cell takes one explicit Heun-Euler step if its error estimate is below the CVODE tolerances (accepted cells skip CVODE; default 1)
+cfl = 0.4
+
+[geometry]
+prob_lo     = 0.0 0.0
+prob_hi     = 4.0 2.0
+is_periodic = 0 1
+
+[mesh]
+n_cell          = 64 32
+max_level       = 2
+ref_ratio       = 2 2
+regrid_int      = 1000
+blocking_factor = 4
+max_grid_size   = 16
+
+[boundary]
+xlo = outflow
+xhi = outflow
+ylo = periodic
+yhi = periodic
+
+[obstacle]
+type = dirichlet
+
+[problem]
+incident_flux        = 1.0
+cross_section        = 0.0      # transparent gas: pure geometric shadow
+photon_energy_eV     = 20.0
+ionization_energy_eV = 13.6
+rho0                 = 1.0
+p0                   = 0.1
+disc_x               = 1.0
+disc_y               = 1.0
+disc_radius          = 0.15
+# level 0 refines a box around the disc and a box downstream, level 1 only the neighbourhood of the disc
+tag0_x0      = 0.6
+tag0_x1      = 1.4
+tag0_y0      = 0.6
+tag0_y1      = 1.4
+tag_down_x0  = 2.4
+tag_down_x1  = 3.0
+tag_down_y0  = 0.3
+tag_down_y1  = 1.7
+tag1_x0      = 0.75
+tag1_x1      = 1.25
+tag1_y0      = 0.75
+tag1_y1      = 1.25
+
+[io]
+plot_int  = 1000
+plot_file = plt_shadow

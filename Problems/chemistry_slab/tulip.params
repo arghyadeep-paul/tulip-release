@@ -1,0 +1,46 @@
+# ==============================================================================
+# chemistry_slab: a closed box of gas irradiated from x = 0 by the star of a chemistry file (README.txt).
+# The box: 1e10 cm along the rays, n_H = 1e8 cm^-3 (column 1e18 cm^-2: optically thin near x = 0, thick at the far wall for the
+# H-ionizing photons), initially neutral at 8000 K, 0.05 au from the star of the file.
+# ==============================================================================
+
+[geometry]
+prob_lo = 0.0 0.0
+prob_hi = 1.0 0.0625
+is_periodic = 0 1
+
+[mesh]
+n_cell = 32 4
+max_level = 0
+blocking_factor = 4
+max_grid_size = 16
+
+[time]
+cfl = 0.4
+max_step = 100000
+stop_time = 20.0            # code time (t0 = length_cm / 10 km/s = 1e4 s): 2e5 s
+
+[numerics]
+limiter         = mc        # NUMERICAL: monotonized central slopes
+boundary_slopes = 1         # NUMERICAL: second-order wall cells (one-sided slope, mirrored face state); 0 leaves a -0.3 % layer in the lit wall cell
+# the pressure split and the coupled dissipation of collisionally coupled species are on by default (README)
+
+[boundary]
+xlo = reflective
+xhi = reflective
+ylo = periodic
+yhi = periodic
+
+[io]
+plot_dt   = 2.0          # code time: every 2e4 s
+plot_file = plt_
+
+[chemistry]
+file  = ../../chemistry/hhe_magnesium_calcium.chem
+table = rates.txt
+
+[problem]
+length_cm = 1.0e10
+n_h_cm3   = 1.0e8
+t_k       = 8000.0
+orbit_au  = 0.05

@@ -1,0 +1,145 @@
+\chapter{Numerical Methods}
+\label{ch:numerics}
+
+This chapter explains how TULIP discretizes the equations of Chapter~\ref{ch:model} and which deck keys control the methods. Two textbooks cover the background of all of it: \citet{leveque2002} and \citet{toro2009}.
+
+\section{Finite volumes and reconstruction}
+Each cell stores the average of every conserved variable over its volume. A cell changes only through the fluxes across its faces and through source terms, so mass, momentum and energy are conserved by construction. The update is unsplit: the fluxes of all directions are applied together.
+
+To compute a flux, the scheme needs the state on both sides of every face. These face states come from a piecewise-linear reconstruction, which gives the scheme second-order accuracy in space \citep{vanleer1979}. It is applied to the primitive variables of every fluid (density, velocity, pressure), to the bulk state of the plasma (the total ion density $\rho_b$, the ion velocity $\mathbf u_+$ and the total ion pressure $p_b$), and to the field $(\mathbf B_1,\psi)$. The slopes are limited by \key{tulip.limiter}:
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+\code{minmod} & the most dissipative and most robust & \citet{roe1986} \\
+\code{vanleer} & the default & \citet{vanleer1974} \\
+\code{mc} & monotonized central, the least dissipative & \citet{vanleer1977} \\
+\bottomrule
+\end{tabular}
+\end{center}
+All three are total-variation diminishing and drop to first order at extrema. A face state with a density that is not positive, or with a negative pressure, is replaced by the value of its cell, which makes the scheme first order at that face. Flows with steep contrasts of density or temperature between the fluids, such as a trace fluid next to a dense one, are best run with \code{minmod}.
+
+\section{Riemann solvers}
+\label{sec:numerics_overview}
+At every face the scheme solves one Riemann problem for the plasma as a whole and one for each fluid, all with the HLL method \citep{harten1983,einfeldt1991}.
+\begin{itemize}
+    \item The plasma problem gives the fluxes of the field: the induction and cleaning fluxes of $(\mathbf B_1,\psi)$, the momentum flux of the Maxwell stress and the flux of magnetic energy. Its signal speeds are built from the fast magnetosonic speed of the ion mixture. The subsystem of the normal field and $\psi$ is solved exactly \citep{dedner2002}. With evolved electrons the electron pressure is added to the stress.
+    \item Each fluid gets a purely hydrodynamic HLL flux. For a charged fluid the signal speeds include the fast speed of the plasma, so that the numerical dissipation acts on the magnetosonic and ion-acoustic waves that the fluid takes part in.
+\end{itemize}
+The force of the field is then shared out among the ion fluids by their charge fractions (Section~\ref{sec:split}). For a single ion fluid the sum of all these fluxes equals the classical HLL flux of single-fluid GLM-MHD exactly.
+
+\section{Time integration}
+\label{sec:timestep}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=5.5mm, every node/.append style={minimum height=1.95cm}]
+\node[blkB, text width=2.75cm] (s1) {\textbf{stiff half step}\\\footnotesize radiation, CVODE,\\gyro coupling\\$\Delta t/2$};
+\node[blkC, right=of s1, text width=1.9cm] (g1) {\textbf{$\psi$ damping}\\\footnotesize exact\\$\Delta t/2$};
+\node[blkD, dashed, right=of g1, text width=2.1cm] (st1) {\textbf{ambipolar}\\\textbf{STS}\\\footnotesize if switched on\\$\Delta t/2$};
+\node[blkA, right=of st1, text width=3.9cm] (h) {\textbf{fluid step} (SSP-RK2)\\\footnotesize two stages: fluxes, forces,\\energy correction, floors\\$\Delta t$};
+\node[blkD, dashed, below=7mm of h, text width=2.1cm] (st2) {\textbf{ambipolar}\\\textbf{STS}\\\footnotesize if switched on\\$\Delta t/2$};
+\node[blkC, left=of st2, text width=1.9cm] (g2) {\textbf{$\psi$ damping}\\\footnotesize exact\\$\Delta t/2$};
+\node[blkD, left=of g2, text width=3.0cm] (fine) {\textbf{finer levels}\\\footnotesize $r$ steps of $\Delta t/r$ each,\\then synchronization};
+\node[blkB, left=of fine, text width=2.75cm] (s2) {\textbf{stiff half step}\\\footnotesize gyro coupling,\\radiation, CVODE\\$\Delta t/2$};
+\draw[arr] (s1) -- (g1); \draw[arr] (g1) -- (st1); \draw[arr] (st1) -- (h);
+\draw[arr] (h) -- (st2); \draw[arr] (st2) -- (g2); \draw[arr] (g2) -- (fine); \draw[arr] (fine) -- (s2);
+\end{tikzpicture}
+\caption{One time step $\Delta t$ of a level, read along the arrows. The ambipolar super time stepping runs only with \key{tulip.ambipolar\_sts} = 1. The finer levels are advanced inside the step of their parent level only with sub-cycling; without it, all levels go through each part of the step together. The explicit fluid step limits $\Delta t$ through the CFL condition, while the stiff processes may be arbitrarily fast.}
+\label{fig:timestep}
+\end{figure}
+The fluid equations and their explicit sources are advanced with the two-stage strong-stability-preserving Runge--Kutta method, SSP-RK2 \citep{shu1988,gottlieb2001}. The stiff processes are split off from the fluid step in the symmetric order of \citet{strang1968}: half a step of stiff processes, the fluid step, and another half step of stiff processes (Figure~\ref{fig:timestep}). The damping of the cleaning potential $\psi$ is integrated exactly, in two half steps around the fluid step. The time step follows from the CFL condition of Chapter~\ref{ch:runtime}; the stiff processes never limit it.
+
+Splitting means that the fluid does not move during a stiff half step and nothing reacts during the fluid step. A balance between transport and reaction that is set up within a single step, such as a fast ionization front, is therefore only as accurate as the splitting, which improves as the step gets smaller.
+
+\section{Stiff integration with CVODE}
+\label{sec:cvode}
+In every stiff half step, CVODE integrates the state of each cell with an active stiff source over $\Delta t/2$ \citep{hindmarsh2005sundials}. The state holds the conserved variables of all fluids and, if evolved, the electron energy; the field is held fixed. CVODE uses backward differentiation formulas of variable order, a Newton iteration and a dense linear solver. Cells covered by a finer level, cells inside bodies and cells where every rate is exactly zero are skipped. The following keys and mechanisms control the integration.
+
+\paragraph{Tolerances.} \key{tulip.cvode\_rtol} (default $10^{-6}$) is the relative tolerance $r_{\rm tol}$. The absolute tolerance of each component is set from the cell itself: a fraction $f=$ \key{tulip.cvode\_atol\_frac} (default $10^{-12}$) of the total of its group in the cell (the densities, the energies or the momenta), but no more than $0.01\,r_{\rm tol}$ times the component's own value, and no less than $10^{-6}f$ times the group total. A minor fluid is therefore integrated to the full relative accuracy down to mass fractions of about $10^{-4}f/r_{\rm tol}$, which is $10^{-10}$ with the defaults. \key{tulip.cvode\_max\_steps} (default 50000) limits the number of internal steps of one integration.
+
+\paragraph{Explicit pre-step} (\key{tulip.ode\_optimise}, default 1). Before calling CVODE, a cell tries one explicit Heun step, whose difference from the Euler step serves as an error estimate \citep{hairer1993}. If that estimate is within the CVODE tolerances and the result is finite with non-negative densities and energies, the cell keeps the result and skips CVODE. This saves time in flows close to equilibrium and changes the results only at the level of the tolerances.
+
+\paragraph{Linear algebra} (\key{tulip.cvode\_fast\_lu}, \key{tulip.cvode\_reuse\_jacobian}, both default 1). The Newton systems are solved with a dense LU decomposition that performs the same operations as SUNDIALS' dense solver in the same order, so it gives identical results with less overhead. The cells are processed in groups, runs of \key{amr.blocking\_factor} cells along $x$, and a cell may start from the Jacobian of the previous cell of its group if no component of its state differs by more than \key{tulip.cvode\_reuse\_jacobian\_gate} (default 0.3, relative). CVODE's own convergence and error tests still decide, and a failed Newton iteration forms a fresh Jacobian. The groups do not depend on the number of ranks, so neither do the results. Setting both keys to 0 restores SUNDIALS' own linear solver and Jacobian.
+
+\paragraph{Failures.} A cell whose integration fails is integrated again from its initial state in 4 and then in 16 sub-intervals; the step line counts such cells. If that fails too, the run stops. The message gives the cell, its level, the CVODE state vector and a readable summary of it: for every species the mass fraction, the velocity, the temperature and the share of thermal energy in its total energy. A species is marked if it drifts against the gas faster than its own sound speed, is colder than $10^{-2}$ of the gas temperature, or has no positive pressure. The stiff sources add what they know about the cell; the force split, for example, prints its frozen forces. The rank also writes \file{cvode\_failure\_neighbourhood.<rank>.txt} with the density, velocity and thermal energy of every species in the cells within two cells of the failed one, since a neighbour can cause a failure through the frozen forces. A failure that persists in 16 sub-intervals comes from the state or from the frozen inputs, not from the tolerances. If a minor species is marked, Chapter~\ref{ch:trace_dual} is the place to look.
+
+The stiff integration usually dominates the cost of problems with chemistry. The dense Newton solve scales with the cube of the number of fluids.
+
+\section{Weakly ionized gas: Lorentz split and ambipolar super time stepping}
+\label{sec:weakly_ionized}
+In a gas whose few ions are held by collisions with many neutrals, the explicit fluid step must resolve the Alfv\'en waves of the ions alone, $v_{A,i}=|\mathbf B|/\sqrt{\rho_i}$. These are faster than those of the whole gas, $v_A=|\mathbf B|/\sqrt\rho$, by the factor $1/\sqrt{x_i}$ with the ion mass fraction $x_i=\rho_i/\rho$: a factor of 1000 for $x_i=10^{-6}$. Where the collisions hold the ions, the gas actually carries the Alfv\'en wave of the total density \citep{kulsrud1969}, so the large speed is an artefact of the explicit integration. Two switches, both off by default, treat the same equations differently in time to remove it. With both off, nothing changes.
+
+\paragraph{Lorentz split} (\key{tulip.lorentz\_split}, default 0; needs two or more fluids, at least one of them charged). The physical force on fluid $s$ is $f_s\mathbf F$, where $\mathbf F=\mathbf J\times\mathbf B$ and $f_s$ is the charge fraction of the fluid (0 for a neutral). With the split, the fluid step gives every fluid, neutrals included, the share $w_s\mathbf F$ with $w_s=\rho_s/\rho$, and the stiff step adds the rest, $(f_s-w_s)\mathbf F$, which CVODE integrates together with the collisions. Over a step each fluid receives $w_s\mathbf F+(f_s-w_s)\mathbf F=f_s\mathbf F$, and a neutral receives nothing, so the equations are unchanged; only the time integration differs.
+\begin{itemize}
+    \item Both parts conserve momentum, since $\sum_sw_s=\sum_sf_s=1$.
+    \item In the fluid step the whole gas gets the same acceleration $\mathbf F/\rho$, so the field waves of that step travel at $v_A$.
+    \item The part that pushes the ions against the neutrals goes to the implicit step, where the collisions decide how much drift results: little where they are strong (ambipolar drift), the whole force where they are weak.
+\end{itemize}
+The force of the electron pressure is split in the same way (with evolved electrons and two or more fluids). The force of the fluid step is the divergence of the Maxwell stress, which besides $\mathbf J\times\mathbf B$ contains $\mathbf B(\nabla\cdot\mathbf B)$, a force of the divergence error. The stiff step adds the remainder of $\mathbf J\times\mathbf B$ alone, so this error force stays shared by mass and the neutrals receive part of it.
+
+The split adds one bound to the time step. The drift enters the next fluid step as an explicit ambipolar diffusion with the diffusivity $\eta_A=|\mathbf B|^2(\rho_n/\rho)^2/K$, where $K$ is the ion--neutral drag coefficient from \code{ProblemCollisionRate}. It is stable for $\Delta t\le\Delta x^2/(2d\,\eta_A)$ in $d$ dimensions, and this bound is never applied below the step of the ion waves. For a weakly ionized cell the diffusion bound is the weaker one if $\Gamma=\nu_{in}\Delta x/v_{A,i}>2d$, that is with more than $2d$ ion--neutral collisions per Alfv\'en crossing of a cell.
+
+\paragraph{Ambipolar super time stepping} (\key{tulip.ambipolar\_sts}, default 0; needs the Lorentz split). The diffusion bound scales as $\Delta x^2$, so it dominates on fine grids. With this switch, part of the drift is taken out of the induction of the fluid step: the fraction $\chi=\big(x/(1+x)\big)^2$, where $x=\nu_d\Delta t$ and $\nu_d$ is the rate at which the drift relaxes. Its effect on the field,
+\begin{equation}
+\partial_t\mathbf B=\nabla\times(\chi\,\mathbf w_A\times\mathbf B),\qquad \mathbf w_A=\Big(\frac{\rho_n}{\rho}\Big)^2\frac{\mathbf J\times\mathbf B}{K},
+\end{equation}
+with the terminal drift velocity $\mathbf w_A$, is integrated before and after the fluid step by the second-order Runge--Kutta--Legendre method \citep{meyer2014}. Its number of stages grows only as the square root of the ratio of the step to the explicit limit, and the step line shows the largest number as \code{| sts}. Where the ions collide more than about $\sqrt{4d/\mathrm{CFL}}$ times per Alfv\'en crossing of a cell (about 4.5 in 2D and 6.3 in 3D at the default Courant numbers), the cell then sets no time-step bound beyond the fast speed of the whole gas. Where the ions are decoupled, $\chi\to0$ and the scheme is that of the split alone.
+
+The super time step conserves the total energy exactly only where the drift is terminal. In a test, a magnetized Orszag--Tang flow with current sheets followed over half a time unit \citep{orszag1979}, the energy changed by up to $2\times10^{-5}$ of its value on a uniform grid and by up to $9\times10^{-5}$ on two levels, while the split alone conserves it to round-off. On refined grids the field change of the super time step is not refluxed at coarse--fine boundaries, which adds to the difference.
+
+\paragraph{Pressure and source forces.} The pressure forces of the fluids and the forces of the explicit sources are split in the same way, by mass in the fluid step and the remainder together with the collisions (\key{tulip.pressure\_split}, default 1). A coupled dissipation of the fluxes of the species goes with it (\key{tulip.coupled\_dissipation}, default 1). Chapter~\ref{ch:force_split} describes both.
+
+\section{Positivity}
+\label{sec:floors}
+TULIP imposes no limit on any physical variable. The only change to the state that does not follow from the equations is the repair of a value that the solve made unphysical: a negative density or a non-positive pressure. The species of a cell are repaired together. A species is \emph{healthy} if its density and its thermal energy $e_s=E_s-|\mathbf m_s|^2/(2\rho_s)$ are positive; healthy species are never touched, however cold. The healthy species define the gas temperature of the cell,
+\begin{equation}
+T_{\rm gas}=\frac{\sum_r e_r}{\sum_r C_r},\qquad C_r=\frac{\tau_r\rho_r}{m_r(\gamma_r-1)},
+\end{equation}
+where $\tau_r$ is the number of thermal particles per heavy particle and $m_r$ the particle mass. $T_{\rm gas}$ is the temperature the healthy gas would have if its thermal energy were shared out at one temperature. The repair then works as follows:
+\begin{itemize}[leftmargin=1.5em]
+    \item a species with $\rho_s>0$ and $e_s\le0$ receives the temperature $T_{\rm gas}$; its density and momentum are kept;
+    \item a species with $\rho_s<0$ gets $\rho_s=\epsilon$, is set at rest, and receives $T_{\rm gas}$;
+    \item only if the cell has no healthy species does a repaired species get the pressure $\epsilon$ instead;
+    \item a non-positive electron pressure where $n_e>0$ becomes $\epsilon$;
+    \item an exact vacuum ($\rho_s=0$) and the species prescribed by a body are left alone and do not enter $T_{\rm gas}$.
+\end{itemize}
+Here $\epsilon$ is the constant \code{TULIP\_POSITIVITY\_FLOOR} (default $10^{-12}$ in code units; Section~\ref{sec:config_h}), which must lie below the smallest physical density and pressure of the problem.
+
+Repairing to the gas temperature, rather than to the floor, matters in a multi-fluid cell. In a cold, fast flow the thermal energy of a species is a small difference of two large numbers and can come out negative through truncation errors alone. A species set to the floor pressure would then be many orders of magnitude colder than the other species of its cell (ions at $10^{-5}$~K next to neutrals at $10^3$~K). Rates that scale with negative powers of the temperature, such as Coulomb collisions ($T^{-3/2}$) or radiative recombination ($T^{-0.8}$), would grow by as many orders of magnitude and make the stiff integration fail, although the collisions of the next stiff step would bring the species to the gas temperature anyway. Like the floor, the repair adds energy: here $C_sT_{\rm gas}-e_s$, a fraction $C_s/\sum_rC_r$ of the thermal energy of the cell. Mass and momentum are conserved.
+
+The repair acts after every Runge--Kutta stage, after the stiff half steps, after the interpolation to new levels and after a restart, so the stiff integration always starts from a positive temperature. It also acts on the ghost cells after every fill, without being counted, because the interpolation at a coarse--fine face can give a minor species a negative thermal energy there. Repairs are counted and mark the step line with \code{*}. \key{tulip.warnings = 1} prints a summary per species and level, split into density repairs, pressure repairs to the gas temperature and pressure repairs to the floor; a count of the last kind deserves a closer look. \key{tulip.verbose\_floors}, which follows \code{warnings} unless it is given, prints every repaired cell with the temperature it received, and \key{tulip.warnings\_file} sends these lines to a file of their own. A run that repairs the same cells at every step has a numerical problem there that the repair hides: an overshooting reconstruction (try \code{limiter = minmod}), a time step at the limit of stability, or a boundary that feeds a jet into the domain.
+
+\section{Adaptive mesh refinement}
+\label{sec:amr}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.38cm,y=0.38cm]
+\draw[step=2, gray!60] (0,0) grid (24,12);
+\fill[blue!8] (6,2) rectangle (16,10);
+\draw[step=1, blue!50] (6,2) grid (16,10);
+\fill[red!10] (9,4) rectangle (13,8);
+\draw[step=0.5, red!55] (9,4) grid (13,8);
+\draw[thick] (0,0) rectangle (24,12);
+\draw[thick, blue!70!black] (6,2) rectangle (16,10);
+\draw[thick, red!70!black] (9,4) rectangle (13,8);
+\node[lab, anchor=west] at (24.6,11) {level 0: the whole domain};
+\node[lab, anchor=west, text=blue!70!black] at (24.6,8) {level 1 (ratio 2)};
+\node[lab, anchor=west, text=red!70!black] at (24.6,6) {level 2 (ratio 2)};
+\node[lab, anchor=west, text width=4.4cm, align=left] at (24.6,2.5) {a coarse cell under a finer level holds the average of the finer cells};
+\end{tikzpicture}
+\caption{A hierarchy of three levels, with one box per level.}
+\label{fig:amr}
+\end{figure}
+Level 0 covers the whole domain. Each finer level consists of boxes whose cells are smaller than those of the level below by the refinement ratio, usually 2 (Figure~\ref{fig:amr}). Every \key{amr.regrid\_int} coarse steps, the cells tagged by \code{ProblemTagCell} are grouped into new boxes \citep{berger1989}. The cells of a new fine box are filled by conservative interpolation from the coarser level, and after every update a coarse cell under a fine box is replaced by the average of the fine cells above it.
+
+The ghost cells of a fine box are interpolated from the coarser level in space, and with sub-cycling also in time. The interpolation works on the variables of the gas, the density, the velocity and the specific thermal energy of every species, and converts the result back to conserved variables. The velocity and temperature of a ghost cell then lie between those of the coarse cells it comes from. Interpolating the conserved variables one by one would not guarantee this: at a composition front, a minor species could receive velocities and negative temperatures that the fine fluxes would carry into the grid. Conservation does not suffer, because the refluxing described below makes the coarse--fine boundary conservative.
+
+With \key{tulip.subcycling = 1} (the default) every level advances with its own time step, $\Delta t_\ell=\Delta t_0/\prod_{k\le\ell}r_k$, and the levels are synchronized at the end of each step of the coarser level. Flux registers correct the coarse cells next to a fine level with the fluxes of the fine cells (refluxing), so mass, momentum and energy are conserved across levels. Stiff sources and the radiation are solved in every step of every level. With \key{tulip.subcycling = 0} all levels take the same, smallest step; with a single level the two modes are identical.
+
+Where the density of a species jumps by orders of magnitude across the edge of the fine grids, the reflux correction can take more of that species out of a coarse cell than the cell holds. Such a cell is refilled from its neighbours on the same level, up to the smallest mass fraction of the species among them. Each neighbour gives from its excess above that fraction, at most $1/(2d)$ of it, and the mass moves with the velocity and the specific energies of the neighbour that gives it. Mass, momentum and energy of every species stay conserved. Where the neighbours cannot cover the deficit, the positivity repair remains as a safety net; \key{tulip.warnings} reports both.
+
+Interpolation and averaging are conservative for each conserved variable, but the magnetic energy is a nonlinear function of the field, so a regrid changes the total energy slightly (by $10^{-6}$ to $10^{-4}$ of its value in tests). On a fixed hierarchy the energy is conserved as on a single level.
+
+\section{Known limitation}
+\label{sec:known_limitation}
+With two or more ion fluids, the implicit gyro coupling of the ion fluids (Section~\ref{sec:gyro}) makes the frequencies of the waves that involve several ion fluids only first-order accurate in time.

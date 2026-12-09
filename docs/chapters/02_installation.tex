@@ -1,0 +1,115 @@
+\chapter{Installation}
+\label{ch:install}
+
+Each problem in TULIP is compiled from source together with the solver and AMReX into an executable of its own, so the only libraries to install beforehand are SUNDIALS and, for parallel runs, MPI. This chapter lists the requirements, shows how to obtain AMReX and SUNDIALS, and explains the build options.
+
+\section{Requirements}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Component & Notes (the versions tested; others may work) \\
+\midrule
+C++ compiler & C++20, as AMReX 26 requires (tested: Apple clang 17, GCC 12 and 16) \\
+Fortran compiler & \code{gfortran}: the GNU-make build of AMReX compiles a few Fortran files \\
+GNU make & version 3.81 or later \\
+CMake & version 3.18 or later; needed only to build SUNDIALS from source \\
+MPI & any implementation that provides \code{mpicxx} (Open MPI, MPICH, Intel MPI, \ldots); not needed for a serial build (\code{USE\_MPI=FALSE}) \\
+AMReX & the source tree (tested: release 26.08) \citep{zhang2019amrex} \\
+SUNDIALS & version 6 or 7 (tested: 7.1 and 7.8); TULIP links CVODE and its dense linear solver \citep{hindmarsh2005sundials,gardner2022sundials} \\
+Python 3 with NumPy & for the plotfile reader \file{tupy.py} \\
+CUDA, ROCm or oneAPI & only for GPU builds (Section~\ref{sec:gpu}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Obtaining AMReX and SUNDIALS}
+The build looks for AMReX in \file{<tulip>/amrex} and for SUNDIALS in \file{<tulip>/sundials}, where \file{<tulip>} is the top directory of TULIP; if \file{<tulip>/sundials} does not exist, it also tries \file{<tulip>/sundials\_install}. Each of the above may be a directory or a symbolic link. The user needs to define the environment variables \code{AMREX\_HOME} and \code{SUNDIALS\_ROOT} to point the build elsewhere if these libraries are installed at another location.
+
+\paragraph{AMReX.} Only the source tree is needed, because AMReX is compiled together with each problem:
+\begin{lstlisting}[language=bash]
+cd tulip
+git clone --branch 26.08 https://github.com/AMReX-Codes/amrex.git amrex
+\end{lstlisting}
+
+\paragraph{SUNDIALS.} SUNDIALS is built and installed once. Any installation of version 6 or 7 works, for example one from a package manager (\code{brew install sundials} on macOS) or one built from source:
+\begin{lstlisting}[language=bash]
+git clone --branch v7.1.1 https://github.com/LLNL/sundials.git sundials-src
+cmake -S sundials-src -B sundials-build \
+      -DCMAKE_INSTALL_PREFIX=$PWD/sundials -DCMAKE_BUILD_TYPE=Release \
+      -DEXAMPLES_ENABLE_C=OFF
+cmake --build sundials-build -j 8 && cmake --install sundials-build
+\end{lstlisting}
+The build of TULIP finds the libraries in \file{lib/} or \file{lib64/} of the installation and accepts shared and static libraries. An installation from a package manager is used through a link or \code{SUNDIALS\_ROOT}:
+\begin{lstlisting}[language=bash]
+ln -s /opt/homebrew/opt/sundials sundials
+# or: export SUNDIALS_ROOT=/opt/homebrew/opt/sundials
+\end{lstlisting}
+
+\begin{note}
+A SUNDIALS built with MPI support works as well. It only adds the MPI headers to the requirements of a serial build (\code{USE\_MPI=FALSE}), which \file{make/Tulip.mak} then locates through \code{mpicxx}.
+\end{note}
+
+\section{Building a problem}
+\label{sec:build}
+Every problem directory holds a short \file{GNUmakefile} that includes \file{make/Tulip.mak}:
+\begin{lstlisting}[language=make]
+TULIP_ROOT ?= ../..
+DIM        ?= 2
+USE_MPI    ?= TRUE
+include $(TULIP_ROOT)/make/Tulip.mak
+\end{lstlisting}
+Running \code{make} in the directory of the problem compiles AMReX, the solver and the problem into one executable, named \file{tulip<dim>d.<compiler>[.DEBUG][.MPI].ex} (for example \file{tulip2d.gnu.MPI.ex}), and creates the link \file{./tulip} to it:
+\begin{lstlisting}[language=bash]
+cd Problems/sod
+make -j 8
+\end{lstlisting}
+The first build of a problem compiles AMReX and takes a few minutes; later builds compile only what changed. The object files are kept in \file{tmp\_build\_dir/} of the problem. These options can be given on the command line of \code{make} or in the problem's \file{GNUmakefile}:
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.33\textwidth}L@{}}
+\toprule
+Option & Effect \\
+\midrule
+\code{DIM=1}, \code{DIM=2}, \code{DIM=3} & the number of space dimensions (default: the problem's \file{GNUmakefile}). In 1D the hooks receive $y=z=0$ and must not read neighbours along $y$ or $z$; with refinement, a 1D problem needs a \code{ProblemTagCell} of its own, because the default one also compares neighbours along $y$ (Section~\ref{sec:tagging}). On one level a 1D build gives the same result, bit for bit, as the equivalent planar 2D problem \\
+\code{USE\_MPI=TRUE|FALSE} & MPI build (default) or serial build \\
+\code{COMP=gnu|llvm|intel} & the compiler suite of AMReX (default: \code{llvm} on macOS, \code{gnu} elsewhere) \\
+\code{DEBUG=TRUE} & no optimization; AMReX's assertions and bound checks are on \\
+\code{MAX\_SPECIES=}$n$, \code{MAX\_PHOTO\_CHANNELS=}$n$ & the largest number of fluids (default 16) and of photoionization channels (default 32); Section~\ref{sec:chem_limits} \\
+\code{USE\_CUDA=TRUE}, \code{USE\_HIP=TRUE}, \code{USE\_SYCL=TRUE} & GPU back ends (Section~\ref{sec:gpu}) \\
+\code{XTRA\_CXXFLAGS="..."} & extra compiler flags, for example \code{-march=native} \\
+\code{AMREX\_HOME}, \code{SUNDIALS\_ROOT} & where AMReX and SUNDIALS are (environment or make variables) \\
+\code{TULIP\_ROOT} & the top directory of TULIP, for a problem directory outside \file{Problems/} \\
+\midrule
+\code{make clean} & removes the object files, the executable and the link \\
+\code{make run} & builds the problem and runs \code{./tulip tulip.params} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The source files of the problem directory are compiled with \code{-Werror=missing-prototypes} (clang) or \code{-Werror=missing-declarations} (GCC). A hook written with a wrong signature is then a compile error, instead of a function that the solver never calls while the default hook silently stays in use (Appendix~\ref{app:hooks}). For the same reason, helper functions of a problem must be \code{static}, sit in an anonymous namespace, or be declared in a header.
+
+\paragraph{Performance.} In problems with chemistry the stiff integration usually dominates the cost, since every cell is integrated iteratively. Linking SUNDIALS as static libraries (configure SUNDIALS with \code{-DBUILD\_SHARED\_LIBS=OFF}) and compiling with \code{XTRA\_CXXFLAGS="-march=native -flto"} (\code{-mcpu=native} on ARM) reduces the time of the stiff integration by about 20\% in tests.
+
+\section{GPU builds}
+\label{sec:gpu}
+GPU builds use the back ends of AMReX: \code{make USE\_CUDA=TRUE CUDA\_ARCH=86} for NVIDIA cards (\code{CUDA\_ARCH} is the compute capability of the card), \code{USE\_HIP=TRUE} for AMD and \code{USE\_SYCL=TRUE} for Intel. The fluxes, the updates and the ray transport run on the device. The stiff integration with CVODE, the explicit source terms and the radiation diagnostics loop over the cells on the host, so the state must be readable from both: TULIP puts it in managed (unified) memory and stops if a deck sets \key{amrex.the\_arena\_is\_managed = 0}. Problems dominated by stiff chemistry therefore gain little from a GPU for now; hydrodynamic and MHD problems without stiff terms gain the most. Hooks that run on the device (marked \code{AMREX\_GPU\_HOST\_DEVICE}, Section~\ref{sec:device_hooks}) must follow the rules for GPU code.
+
+\section{Checking the installation}
+\begin{lstlisting}[language=bash]
+cd Problems/sod
+make -j 8
+./tulip --check tulip.params        # reads the deck, builds the physics, stops
+mpirun -np 4 ./tulip tulip.params   # the full run, a few seconds
+\end{lstlisting}
+Chapter~\ref{ch:quickstart} continues from here. The unit tests and the check of every deck of the distribution are described in Chapter~\ref{ch:testing}.
+
+\section{Common build problems}
+\begin{description}[style=nextline,leftmargin=1.5em]
+    \item[\texttt{AMReX\_*.H:\ No such file}.] AMReX was not found: create the link \file{amrex} in the top directory or set \code{AMREX\_HOME}.
+    \item[\texttt{cvode/cvode.h:\ No such file}, or undefined \texttt{CVode*} symbols.] SUNDIALS was not found: create the link \file{sundials} or set \code{SUNDIALS\_ROOT} to the installation directory (the one that contains \file{include/} and \file{lib/} or \file{lib64/}).
+    \item[\texttt{no previous prototype for function} (Clang), \texttt{no previous declaration for} (GCC).] A function of the problem directory has no declaration. It is either a hook whose signature differs from Appendix~\ref{app:hooks}, or a helper that should be \code{static}.
+    \item[\texttt{Config.H defines capability switches (ENABLE\_* / HAS\_*) that were removed}.] The problem's \file{Config.H} contains \code{constexpr bool ENABLE\_...} or \code{HAS\_...} switches, which older versions used. Modules are now switched on in \code{ProblemSetupPhysics} (Section~\ref{sec:physicsconfig}), and \file{Config.H} holds only macros (Section~\ref{sec:config_h}).
+    \item[A library is not found at run time.] The build records the absolute path of the SUNDIALS libraries in the executable. An executable moved to another machine needs \code{LD\_LIBRARY\_PATH} (Linux) or \code{DYLD\_LIBRARY\_PATH} (macOS) to include the SUNDIALS library directory, or a static SUNDIALS.
+\end{description}

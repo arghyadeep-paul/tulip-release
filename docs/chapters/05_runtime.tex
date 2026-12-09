@@ -1,0 +1,218 @@
+\chapter{Running TULIP}
+\label{ch:runtime}
+
+This chapter covers everything that happens after a problem has been built: the command line, the deck, the output, restarts, the mesh, the boundary conditions and the messages that a run prints.
+
+\section{The command line}
+\label{sec:cmdline}
+\begin{lstlisting}[language=bash]
+# a run
+mpirun -np N ./tulip deck.params [key=value ...]
+# read the deck and build the physics, then stop
+./tulip deck.params --check
+# list every key of the solver and of the problem
+./tulip --help-params
+# the grids at t = 0, shared among 1024 ranks
+mpirun -np 4 ./tulip deck.params --grid-layout 1024
+\end{lstlisting}
+The deck comes first, before any \code{key=value}; only the options that begin with \code{-{}-} may stand anywhere on the line. A bare \code{./tulip}, without any argument, reads \file{tulip.params} of the current directory.
+
+\paragraph{Changing keys on the command line.} Every argument \code{key=value} after the deck sets a key, with its full name (Section~\ref{sec:deck}), and wins over the value in the deck:
+\begin{lstlisting}[language=bash]
+./tulip tulip.params tulip.cfl=0.3 amr.max_level=1 problem.rho_0=2
+./tulip tulip.params amr.n_cell="256 128"           # several values: in quotes
+\end{lstlisting}
+Write these keys in lower case: the deck converts its own keys to lower case, the command line does not. The names \code{stop\_time}, \code{max\_step} and \code{restart} without a prefix are a shorthand for \key{tulip.stop\_time}, \key{tulip.max\_step} and \key{tulip.restart}, and they win over those, so \code{./tulip tulip.params stop\_time=2} extends a run without editing the deck.
+
+\paragraph{\code{-{}-check}} reads the deck, declares the species, builds the engines and the reaction network, checks every key and every hook, writes \file{tulip\_used.inputs} and stops before any grid is made. Since no grid is made, it finishes quickly, which makes it the easiest way to test a new or edited deck.
+
+\paragraph{\code{-{}-help-params}} prints every key that the solver reads, with its type, default, allowed range and a short description, followed by the keys that the problem declares (Section~\ref{sec:problem_params}). Appendix~\ref{app:params} lists the keys of the solver.
+
+\paragraph{\code{-{}-grid-layout N}} builds the grids that the deck creates at $t=0$ and shows how they would be shared among $N$ ranks, without allocating the state or taking a step. It applies the problem's own initial state, magnetic field included, and refinement criterion, as a run does, so it finds the grids of the run. For every level and for the whole hierarchy the tool prints:
+\begin{itemize}
+    \item the number of boxes and cells, the box sizes, the boxes per rank and the ranks left without a box;
+    \item the extra cells in the ghost layers;
+    \item the load balance, that is the mean work of a rank divided by the largest, for two ways of distributing the boxes: a greedy knapsack and a Morton space-filling curve (AMReX's default). The work of a box is its number of cells, because the stiff integration dominates the cost of a step;
+    \item the same efficiency for a whole coarse step, $\sum_l n_l\,\bar w_l/\sum_l n_l\,w_l^{\max}$, where $\bar w_l$ and $w_l^{\max}$ are the mean and the largest work of a rank on level $l$, and $n_l$ is the number of steps that level $l$ takes in a coarse step: with sub-cycling the product of the refinement ratios between level 0 and level $l$, without it 1;
+    \item an estimate of the memory per rank (legacy code, doesnt work. In short, do not rely on this value).
+\end{itemize}
+Use it to choose \key{amr.max\_grid\_size}, \key{amr.blocking\_factor} and \key{amr.grid\_eff} for a production run. On 1024 ranks, for example, the boxes of the middle levels must be small enough that every rank gets some. AMReX's knapsack distribution is exclusively selected with \code{DistributionMapping.strategy=KNAPSACK}, which has to go on the command line because the deck would lower-case it.
+
+\section{The deck}
+\label{sec:deck}
+A deck is a text file of \code{key = value} lines. The lines may be grouped into sections with header groups such as \code{[mesh]}; a header adds a prefix to the keys that follow it:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.42\textwidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Section & Full key name \\
+\midrule
+\code{[time]}, \code{[numerics]}, \code{[mhd]}, \code{[io]}, \code{[output]} & \code{tulip.<key>} \\
+\code{[geometry]} & \code{geometry.<key>} \\
+\code{[mesh]}, \code{[amr]} & \code{amr.<key>} \\
+\code{[boundary]} & \code{tulip.bc\_<key>} (keys \code{xlo}, \dots, \code{zhi}, or \code{x1\_beg}, \dots, \code{x3\_end}) \\
+\code{[obstacle]} & \code{type} becomes \code{tulip.internal\_bc\_type} \\
+\code{[chemistry]} & \code{file} becomes \code{tulip.chemistry\_file}, \code{table} becomes \code{tulip.chemistry\_table} \\
+\code{[problem]} & \code{problem.<key>} \\
+any other \code{[name]} & \code{name.<key>} (for example \code{[absorbing]}) \\
+no section & the key as written \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A \code{\#} or a \code{;} starts a comment, which runs to the end of the line, so neither character can appear in a value. Keys are converted to lower case; values are kept as written. A line may also be written \code{key value}, without the equals sign. A deck that spells out every key in full, without sections, is equally valid; the deck of \file{Problems/sod} is one. A typical deck with sections:
+\begin{lstlisting}[language=deck]
+[time]
+stop_time = 2.0
+max_step  = 100000
+
+[numerics]
+cfl       = 0.4
+limiter   = vanleer
+
+[geometry]
+prob_lo     = -1.0 -1.0
+prob_hi     =  1.0  1.0
+is_periodic =  0    1
+
+[mesh]
+n_cell          = 128 128
+max_level       = 2
+ref_ratio       = 2
+regrid_int      = 4
+blocking_factor = 8
+max_grid_size   = 32
+
+[boundary]
+xlo = userdef
+xhi = zero_gradient
+ylo = periodic
+yhi = periodic
+
+[io]
+plot_dt   = 0.1
+plot_file = plt_
+
+[problem]
+rho_0 = 1.0
+\end{lstlisting}
+TULIP recognizes a deck by its name, which contains an extension of \file{.params} or \file{.ini} (legacy), or by a section header among its first 20 lines. 
+% Any other (non .cpp and non .H) file extension is handed to AMReX unchanged, as an AMReX inputs file with full key names; in such a file the keys keep their case.
+
+\paragraph{Checks.} At start-up TULIP checks that the code reads every key of the deck. A key that a problem does not read/use at startup stops the run with a list of such keys, because a misspelled or obsolete key would otherwise be ignored. A key can also go unread because the option it belongs to is off: \key{amr.ref\_ratio}, for example, is read only when \key{amr.max\_level}~$>0$, and is the one exception that the check tolerates. Values are checked against their declared type, range and choices, and a required key that is missing stops the run as well.
+
+\paragraph{\file{tulip\_used.inputs}.}
+\label{sec:used_inputs}
+Every run writes this file at start-up. It holds every entry as the run read it, from the deck, the command line and the declared defaults of the problem, followed by the solver keys that the deck did not set, as comments with their default values. The file records the exact configuration of a run and can itself serve as a deck for future runs.
+
+\section{Time stepping and the end of a run}
+A run ends at \key{tulip.stop\_time} (default 0.5) or after \key{tulip.max\_step} coarse steps (default 100), whichever comes first. The last step is shortened so that the run ends exactly at the stop time. The time step of a level follows from the Courant condition,
+\begin{equation}
+\Delta t=\mathrm{CFL}\;\frac{\min_d\Delta x_d}{\max\Big(\max_{s,d}\big(|u_{s,d}|+c_{s,d}\big),\;c_h\Big)},
+\end{equation}
+where $d$ runs over the directions and $s$ over the species. For a neutral species, $c_{s,d}$ is its sound speed. For a charged species it is the fast magnetosonic speed along direction $d$, built from the Alfv\'en speed of the whole plasma and a sound speed that includes the electron pressure (Section~\ref{sec:speeds}). $c_h$ is the speed of the divergence-cleaning waves. Cells inside an immersed body and cells without gas do not limit the step. \key{tulip.cfl} defaults to 0.4 in 2D and 0.3 in 3D. In $D$ dimensions a disturbance that varies along all directions stays stable up to $\mathrm{CFL}\approx1/D$; larger values are safe only for flows that are essentially one-dimensional. With sub-cycling (the default) every level takes steps of its own and the coarse step is the largest that satisfies the condition on all levels; without it, all levels take the smallest of their steps. With output at fixed times (\key{tulip.plot\_dt}), steps are also shortened so that every output time is hit exactly.
+
+\section{Output}
+\label{sec:output_keys}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Key & Meaning \\
+\midrule
+\key{tulip.plot\_dt} & write a plotfile every \code{plot\_dt} of simulation time. This is the default mode, with $\code{plot\_dt}=\code{stop\_time}/100$ if neither interval is given \\
+\key{tulip.plot\_int} & write a plotfile every \code{plot\_int} coarse steps instead. Giving both intervals stops the run \\
+\key{tulip.plot\_file} & prefix of the plotfile names (default \code{plt}) \\
+\key{tulip.plot\_primitives\_only} & 1 (default): the primitive variables only; 0: also the conserved and derived variables (Section~\ref{sec:plotvars}) \\
+\key{tulip.write\_plotfiles} & 0: no plotfile at all, not even the initial and the final one (for benchmarks; such a run cannot be restarted) \\
+\key{tulip.plot\_nfiles} & the data of a level go into at most this many files, written at the same time (default 64) \\
+\key{tulip.only\_rank0\_io} & 1: rank 0 collects the data and writes everything alone, for file systems that handle many writers badly \\
+\key{tulip.warnings} & print warnings: summaries of the positivity repairs and of the cells refilled after the coarse--fine correction, per species and level, the fallbacks of the reconstruction, and the diagnostic of the force split (Section~\ref{sec:fs_diagnostic}) \\
+\key{tulip.verbose\_floors} & print every repaired cell (Section~\ref{sec:floors}). By default it follows \code{warnings}; \code{warnings = 1, verbose\_floors = 0} gives the summaries without a line per cell, which in 3D can mean millions of lines \\
+\key{tulip.warnings\_file} & a file for the \code{[TULIP WARNING]} lines, which are appended to it (a restart continues the file). Empty (the default): the standard output. In a batch job it keeps the step lines of the job log readable \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The initial and the final state are always written. A plotfile name is the prefix followed by a number of at least five digits. With \key{tulip.plot\_int} the number is the step; with \key{tulip.plot\_dt} it is the number of output intervals since $t=0$, so that with $\code{plot\_dt}=1$ the state at $t=10$ is \file{plt00010}. A final state between two output times takes the number of the next interval. Each plotfile is also added to \file{plots.visit}, which VisIt opens as a time series. With photoionization, the log shows the photon budget of the domain each time a plotfile is written: the photons that entered, that left, and that were absorbed by the gas and by bodies, followed by the absorption, ionization and heating rates summed over the domain. If the photoelectron model asked for more secondary ionizations than the energy of the photoelectrons can pay for, a third line gives the share that was removed (Section~\ref{sec:photo}).
+
+\section{Restarting}
+\label{sec:restart}
+Every plotfile can serve as a restart file. To continue a run from one, set \code{restart = plt00040} in the deck (in the \code{[time]} or \code{[io]} section), or \code{restart=plt00040} on the command line. \code{restart = last} (or \code{latest}, or \code{auto}) picks the plotfile with the highest number among the directories of the working directory whose names start with \key{tulip.plot\_file}; AMReX's backup copies, whose names contain \code{.old}, are ignored.
+
+The levels, the grids, the time and the step count are taken from the plotfile, which may hold the primitive or the conserved variables. A run with evolved electrons needs the variable \code{p\_e} in it. The deck must describe the same mesh: the same \key{geometry.prob\_lo} and \key{prob\_hi}, and the same index domain on every level, so \key{amr.n\_cell} and \key{amr.ref\_ratio} may not change. A smaller \key{amr.max\_level} drops the finer levels of the plotfile.
+
+\paragraph{A restart on a larger domain.} With \key{tulip.restart\_embed = 1} the run continues on a domain that contains the old one. The old level 0 becomes the level of the deck that has the same cell size, so the deck needs a coarser level 0 that covers the added domain. Each added cell takes the state of the nearest cell of the plotfile, so inflow faces continue the inflow and outflow faces the outflow. The old domain must sit on whole blocks of its level (\key{amr.blocking\_factor}) and on whole cells of level 0, and the refinement ratios above it must be those of the plotfile; the run stops with a message if not. The new hierarchy is regridded before the first step (Legacy code, basically only used when you need to restart a problem with bigger boundaries, more work required).
+
+\paragraph{Reproducibility.} A restarted run that takes the same steps as a continuous run reproduces it to round-off. With two or more ion species and refinement the agreement is about $10^{-9}$ instead, because the restart replaces the coarse cells under a finer level by the average of the finer ones.
+
+\section{The mesh and adaptive refinement}
+\label{sec:mesh_keys}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Key & Meaning \\
+\midrule
+\key{geometry.prob\_lo}, \key{prob\_hi} & the corners of the domain, one value per direction (required) \\
+\key{geometry.is\_periodic} & 1 for each periodic direction \\
+\key{amr.n\_cell} & cells of the base grid, one value per direction (required) \\
+\key{amr.max\_level} & the finest level allowed (0: no refinement) \\
+\key{amr.ref\_ratio} & refinement ratio between neighbouring levels, at least 2 (default 2; one value, or one per level) \\
+\key{amr.regrid\_int} & coarse steps between regrids (default 0: never) \\
+\key{amr.blocking\_factor} & every box is a multiple of this size, and so must be the base grid (default 8) \\
+\key{amr.max\_grid\_size} & the largest box size (default 32); with \code{blocking\_factor} it sets how many boxes a level has \\
+\key{amr.n\_error\_buf} & cells added around every tagged cell before the boxes are made (default 4) \\
+\key{tulip.subcycling} & 1 (default): each level advances with its own time step \citep{berger1984,berger1989}; 0: one common step for all levels \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Which cells are refined is decided by \code{ProblemTagCell} (Section~\ref{sec:tagging}). AMReX reads further \code{amr.} keys \citep{zhang2019amrex,zhang2021amrex}, for example \key{amr.grid\_eff}, the smallest fraction of tagged cells that a new box must contain; the key check accepts them. A fine level must lie inside the next coarser one with a margin, the \emph{proper nesting}. TULIP raises AMReX's \key{amr.n\_proper} at start-up to the margin that its interpolation into the ghost cells of fine levels needs, and stops the run if a new hierarchy is not properly nested. A deck with small blocking factors can be tested with \code{amrex.init\_snan=1 amrex.fpe\_trap\_invalid=1} on the command line: any use of uninitialized data then stops the run.
+
+\section{Boundary conditions}
+\label{sec:boundaries}
+Every face of the domain has a type, set by \key{tulip.bc\_xlo}, \dots, \key{tulip.bc\_zhi} (keys \code{xlo}, \dots, \code{zhi} of the \code{[boundary]} section). The types, with the other names that are accepted for them:
+\begin{description}[leftmargin=1.5em]
+    \item[\code{zero\_gradient}] (also \code{zero-gradient}, \code{zerogradient}, \code{outflow}, \code{neumann}, legacy words): the ghost cells copy the cell next to the face. Waves that leave normal to the face pass with little reflection.
+    \item[\code{periodic}:] the ghost cells copy the cells at the opposite face.
+    \item[\code{reflective}] (also \code{reflect}, \code{wall}): the mirror image of the interior, with the normal velocity and the normal field reversed; a rigid wall.
+    \item[\code{userdef}] (also \code{user\_def}, \code{inflow} or \code{dirichlet}): every ghost cell takes the state that the hook \code{ProblemUserBoundary} gives it (Section~\ref{sec:boundary_hooks}), for example a supersonic inflow. The state is imposed whatever the interior flow does. Where gas leaves through such a face, the imposed state meets it head-on; this is a set-up error, which can end in a failure of the stiff integration near the face many steps later. While it lasts, the step line shows \code{| userdef outflow <face> n/N}: $n$ of the $N$ level-0 cells next to the face have gas flowing out faster than $10^{-3}$ of the sound speed. The log explains the problem once. Use \code{open\_inflow} for a face through which gas may also leave.
+    \item[\code{diode}] (also \code{outflow\_no\_inflow}): like \code{zero\_gradient}, except that a species whose copied normal velocity points into the domain gets zero normal velocity in the ghost cells. Gas can leave, but is not drawn in.
+    \item[\code{open\_inflow}] (also \code{outflow\_or\_userdef}): \code{zero\_gradient} where a species flows out, the state of \code{ProblemUserBoundary} where it flows in. The magnetic field and the electron entropy come from the hooks where the ions carry a net inflow of electrons into the domain, and are copied from the interior elsewhere. This is the type for a face that a wind crosses at an angle.
+    \item[\code{absorbing}] (also \code{absorb}, \code{sponge}, \code{buffer}): \code{zero\_gradient}, plus an absorbing layer along the face that damps the solution toward a target state (Section~\ref{sec:absorbing}) \citep{israeli1981,colonius2004}.
+\end{description}
+An unknown boundary type stops the run.
+
+\paragraph{Immersed bodies} are switched on in the problem with \code{config.has\_obstacle} (Section~\ref{sec:bodies}). The deck key \key{tulip.internal\_bc\_type} (key \code{type} of the \code{[obstacle]} section) names how the cells of a body are treated. The only treatment is \code{fixed} (also \code{dirichlet}), the default, which holds them at the state of \code{ProblemObstacle}. The value \code{none} (also \code{off}, \code{disabled}) removes the body, for example to run the same problem without it. A problem that does not set \code{has\_obstacle} has no body, whatever the key says.
+
+\section{The run log}
+\label{sec:log}
+At start-up the run prints the name of the deck, the solver options, the compile-time limits, a table of the modules and engines with the hooks each one needs, the list of the problem's hooks and where each comes from (the problem or the default of the solver), the solver files that the problem overrides, the registered source terms and the table of problem parameters.
+
+\paragraph{The step line.}
+\label{sec:step_line}
+After every coarse step the run prints one line:
+\begin{lstlisting}
+Step     2 | t = 5.9610e-02 | dt = 2.899e-02 | 0.0% | ref 1 | wall 0.04947 s | cvode 100.0% | iters avg 5.3 max 28
+\end{lstlisting}
+The fields are, in order:
+\begin{itemize}
+    \item the step number, the time reached and the coarse time step;
+    \item the percentage of \key{stop\_time} reached;
+    \item \code{ref}: the finest level that exists;
+    \item \code{wall}: the wall-clock time of the step on rank 0, from its start until all ranks have finished it, without regridding and output;
+    \item with stiff sources only, \code{cvode}: the percentage of the cells that CVODE integrated \citep{hindmarsh2005sundials,gardner2022sundials}. Cells covered by a finer level and cells inside bodies are left out of the count; the remaining cells either had no active source or were advanced by the explicit pre-step (Section~\ref{sec:cvode});
+    \item with stiff sources only, \code{iters}: the average and the largest number of Newton iterations per cell.
+\end{itemize}
+Some markers appear only when they apply:
+\begin{itemize}
+    \item \code{| sts n}: the largest number of stages of the super time stepping of the ambipolar diffusion in this step;
+    \item \code{| userdef outflow <face> n/N}: gas leaves through a face of type \code{userdef} (Section~\ref{sec:boundaries});
+    \item \code{[n cell(s) integrated in sub-intervals]}: the stiff integration of $n$ cells had to be split into sub-intervals before it succeeded (Section~\ref{sec:cvode});
+    \item a final \code{*}: a positivity repair acted in this step (Section~\ref{sec:floors}).
+\end{itemize}
+
+\paragraph{When a run stops.} Every error ends the run with a message that names the cause. The common ones are:
+\begin{itemize}[leftmargin=1.5em]
+    \item an unknown key, a value out of range, or a missing key or hook. The message lists what is expected.
+    \item \emph{the solution is no longer finite}: a variable or a signal speed became NaN or infinite, and the run has gone unstable. Lower \key{tulip.cfl}, try a more dissipative limiter (\code{minmod}), and check the initial and the boundary states.
+    \item a cell whose stiff integration fails even in 4 and in 16 sub-intervals. The message prints the state of the cell with a summary per species, and the rank writes the state of the cells within two cells of it to \file{cvode\_failure\_neighbourhood.<rank>.txt} (Section~\ref{sec:cvode}). The usual causes are rates that are not smooth, divide by a vanishing density or are used outside their range of validity, and minor species with meaningless velocities or temperatures (Chapter~\ref{ch:trace_dual}). In most CVODE failures, the tolerances of CVODE are rarely to blame.
+\end{itemize}

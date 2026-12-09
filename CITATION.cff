@@ -1,0 +1,19 @@
+# This will be updated when the paper is accepted.
+#
+# Tentative:
+cff-version: 1.2.0
+message: "If you use TULIP in your research, please cite the code paper below and the software."
+title: "TULIP: multi-fluid magnetohydrodynamics on adaptive meshes"
+version: "0.5"
+license: BSD-3-Clause
+authors:
+  - family-names: Paul
+    given-names: Arghyadeep
+    affiliation: "Université Paris Cité, Université Paris-Saclay, CEA, CNRS, AIM, F-91191, Gif-sur-Yvette, France"
+preferred-citation:
+  type: article
+  title: "TULIP: An Open-Source Multi-Fluid Engine to Model Atmospheric Escape in Exoplanets"
+  authors:
+    - family-names: Paul
+      given-names: Arghyadeep
+  year: 2026

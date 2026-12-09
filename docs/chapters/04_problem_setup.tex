@@ -1,0 +1,276 @@
+\chapter{Setting Up a Problem}
+\label{ch:problem}
+
+A problem is a directory with four required files. Its C++ files say which fluids there are and which physics is on, and they provide the \emph{hooks}: functions with fixed names that the solver calls for everything that depends on the problem, such as the initial state or the boundary values. Its deck sets the grid, the numerical options and the problem's own parameters. This chapter goes through these parts one by one. Appendix~\ref{app:hooks} lists every hook with its exact signature.
+
+\section{The problem directory}
+\label{sec:problem_dir}
+\begin{lstlisting}
+Problems/my_problem/
+|-- GNUmakefile    the build settings                                   required
+|-- physics.cpp    species, physics modules, deck parameters, hooks     required
+|-- icbc.cpp       initial and boundary states, bodies, refinement      required
+|-- tulip.params   the deck                                             required
+|-- Config.H       compile-time macros                                  optional
+|-- *.chem         a chemistry file                                     optional
+`-- *.cpp, *.H     any further sources and headers of the problem       optional
+\end{lstlisting}
+Every \file{.cpp} file of the directory is compiled, so a problem may spread its code over as many files as it likes. The split between \file{physics.cpp} and \file{icbc.cpp} is only a convention: a hook can be written in any of them. The \file{GNUmakefile} is described in Section~\ref{sec:build}, the chemistry file in Chapter~\ref{ch:chemistry_file}. A new directory is made with \file{tools/tulip-new} (Section~\ref{sec:new_problem_quick}) or by copying \file{Problems/template\_problem}.
+
+Figure~\ref{fig:hook_flow} shows when the solver calls the hooks. Three of them run once, at start-up: they declare the species and the modules, the deck parameters, and any source terms of the problem's own. The others are called during the run, either inside the cell loops of the solver (and on the GPU in a GPU build) or inside the stiff integration of the source terms.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=5mm and 8mm]
+\node[blkC, text width=4.7cm] (setup) {\code{ProblemSetupPhysics}\\\footnotesize species, modules,\\electron model};
+\node[blkC, below=of setup, text width=4.7cm] (decl) {\code{ProblemDeclareParameters}\\\footnotesize keys of \code{[problem]}};
+\node[blkC, below=of decl, text width=4.7cm] (src) {\code{ProblemSetupSources}\\\footnotesize own source terms};
+\node[blkA, right=1.0cm of decl, text width=4.0cm] (start) {\textbf{start-up}\\\footnotesize read and check the deck,\\build species and engines,\\check the hooks, build the\\initial grids (\code{ProblemInitCell})};
+\node[blkA, right=0.9cm of start, text width=3.2cm] (run) {\textbf{every step}\\\footnotesize fluxes, sources,\\boundaries, regrids,\\output};
+\node[blkB, below=of run, text width=3.8cm] (dev) {device hooks\\\footnotesize boundaries, bodies,\\forces, tagging};
+\node[blkB, above=of run, text width=3.8cm] (stiff) {stiff-loop hooks\\\footnotesize rates, cooling,\\exchange, energy routing};
+\draw[arr] (setup.east) -- (start.north west);
+\draw[arr] (decl.east) -- (start.west);
+\draw[arr] (src.east) -- (start.south west);
+\draw[arr] (start.east) -- (run.west);
+\draw[arr] (run.south) -- (dev.north);
+\draw[arr] (run.north) -- (stiff.south);
+\end{tikzpicture}
+\caption{When the hooks of a problem are called: the set-up hooks (left side) are called once at start-up, the others during every step.}
+\label{fig:hook_flow}
+\end{figure}
+
+\section{Species and modules: \texttt{ProblemSetupPhysics}}
+\label{sec:physicsconfig}
+\code{ProblemSetupPhysics(PhysicsConfig\& config)} is the one hook that every problem must write. It declares the fluids and switches on the physics modules:
+\begin{lstlisting}[language=C++]
+#include "src/Core/ProblemInterface.H"
+namespace Tulip {
+void ProblemSetupPhysics(PhysicsConfig& config) {
+    //                name   mass   charge  gamma
+    config.addSpecies("H+",  1.0,   1.0,    5.0 / 3.0);
+    config.addSpecies("H",   1.0,   0.0,    5.0 / 3.0);
+    config.enable_collisional_coupling = true;  // needs ProblemCollisionRate
+    config.enable_photoionization      = true;  // needs ProblemSetupPhotoionization
+}
+} // namespace Tulip
+\end{lstlisting}
+These choices are part of the compiled problem. Therefore, the input deck read at runtime cannot change them; to change them, edit the file and rebuild. The one exception is the energy routing, which the deck key \key{tulip.energy\_routing} can override.
+
+\paragraph{Species.} Each call of \code{addSpecies} declares one fluid. Its arguments are:
+\begin{itemize}
+    \item the \emph{name}, which the plotfile variables and the chemistry file use;
+    \item the particle \emph{mass}, in the mass unit of the problem (usually the atomic mass unit or the proton mass; Section~\ref{sec:units});
+    \item the \emph{charge} state $Z_s\ge0$ in elementary charges: $Z_s>0$ makes the fluid an ion, $Z_s=0$ a neutral;
+    \item the adiabatic index \code{gamma} (default $5/3$);
+    \item optionally, the number of particles per heavy particle that share the temperature of the fluid (default 1). The value $1+Z_s$ lets an ion fluid carry its own electrons, so that its pressure is $p_s=(1+Z_s)n_sT_s$, in a problem without an electron model. With the electron models \code{Evolved} and \code{EqualTemperature} it must stay 1, because those models add the electrons themselves;
+    \item optionally, the name of a parent fluid, which makes this species a trace of the parent (Section~\ref{sec:trace_species}).
+\end{itemize}
+The order of the calls fixes the species index \code{s} that the hooks receive: the first species is $s=0$. Electrons are not a species of their own; Section~\ref{sec:electrons} explains how they enter. The run stops at start-up if a mass is not positive, an adiabatic index is not larger than 1, a charge is negative, or there are more species than the compile-time limit (16, unless \code{MAX\_SPECIES} is set in the \file{GNUmakefile}; Section~\ref{sec:chem_limits}). A problem with a chemistry file may leave the species to the file (Chapter~\ref{ch:chemistry_file}).
+
+\paragraph{Modules.} Every module is off until \code{ProblemSetupPhysics} switches it on. A module that is on calls one or more hooks, listed in the table. If such a hook has not been defined, the run stops at start-up and prints the signature of the function to write. 
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.37\textwidth}L@{}}
+\toprule
+Field of \code{PhysicsConfig} & Module (hooks; section) \\
+\midrule
+\code{enable\_collisional\_coupling} & elastic collisions between the fluids (\code{ProblemCollisionRate}; \ref{sec:collisions}) \\
+\code{enable\_chemical\_reactions} & reaction network (\code{ProblemSetupReactions}, \code{ProblemReactionRate} or \code{ProblemReactionRates}; \ref{sec:reactions}) \\
+\code{enable\_photoionization} & photoionization and photoheating with ray transport (\code{ProblemSetupPhotoionization}; \ref{sec:photo}) \\
+\code{enable\_radiative\_cooling} & optically thin cooling (\code{ProblemRadiativeCooling}; \ref{sec:cooling}) \\
+\code{has\_body\_force} & body force per species (\code{ProblemBodyForce}; \ref{sec:gravity}) \\
+\code{has\_obstacle} & immersed body (\code{ProblemObstacle}; \ref{sec:bodies}) \citep{mittal2005} \\
+\code{has\_absorbing\_boundary} & absorbing layer (\code{ProblemAbsorbingTarget}, deck section \code{[absorbing]}; \ref{sec:absorbing}) \citep{israeli1981,colonius2004} \\
+\code{enable\_background\_field} & static background field $\mathbf B_0$ (\code{ProblemBackgroundField}; \ref{sec:background}) \citep{tanaka1994,powell1999} \\
+\code{electron\_model}, \code{gamma\_e} & \code{ElectronModel::None} (default), \code{Evolved} or \code{EqualTemperature}; $\gamma_e$ (default $5/3$) for \code{Evolved} (\ref{sec:electrons}) \\
+\code{energy\_routing} & who receives heating and cooling: \code{EnergyRoutingMode::Default} or \code{HeatCapacity} (\ref{sec:routing}) \\
+\code{enableEngine("name")} & an engine registered by name (Section~\ref{sec:engines}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The magnetic field has no switch. It is evolved, with divergence cleaning \citep{dedner2002}, whenever at least one species is charged (it can, however be zero everywhere for pure HD runs); a problem with only neutral species is pure HD.
+
+\section{Parameters of the problem}
+\label{sec:problem_params}
+\paragraph{Declaring the keys.} The \code{[problem]} section of the deck holds the parameters of the problem itself, such as a density or the mass of a planet. Every one of these keys must be declared in the hook \code{ProblemDeclareParameters}, with a default, a short description and, if you like, a range or a list of allowed values:
+\begin{lstlisting}[language=C++]
+void ProblemDeclareParameters(ParameterSet& p) {
+    p.group("initial state");                    // heading in --help-params
+    // a real key: name, default, description
+    p.declare("rho_0", 1.0, "background density").min(0.0);
+    p.declareInt("n_bins", 2, "number of spectral bins").min(1).max(8);
+    p.declareBool("use_wind", false, "switch the wind on");
+    p.declareString("profile", "parker", "wind profile", {"parker", "isothermal"});
+    // no default: the deck must give it
+    p.declare("planet_mass", "mass of the planet").required();
+    p.declareOptional("p_planet", "pressure of the planet; derived if absent");
+}
+\end{lstlisting}
+At start-up TULIP compares the deck with these declarations. A \code{problem.} key that is not declared stops the run, since it is most likely a typing error; so does a value of the wrong type or outside its range, and a required key that is missing. A declared key that the deck does not give takes its declared default when available. A key declared with \code{declareOptional} has no default: it is either in the deck or absent, and the hooks find out which with \code{params.has("<param>")}. \code{./tulip --help-params} lists the declarations together with the keys of the solver. The run log prints the final value of every problem parameter.
+
+\paragraph{Reading the values.} The hooks receive the numeric parameters in the argument \code{const ProblemParams\& params}:
+\begin{lstlisting}[language=C++]
+const Real rho0 = params.get("rho_0");          // declared keys always have a value
+if (params.has("p_planet")) { ... }             // an optional key
+\end{lstlisting}
+Integer and Boolean keys are stored as numbers (a Boolean as 0 or 1). \code{ProblemParams} is a small fixed-size table that can be copied to the GPU, so every hook can read it, including those that run on the device. Key names are not case-sensitive, and the table holds at most 128 keys. Text values, from keys declared with \code{declareString}, are not in the table. Code that runs on the host reads them through AMReX's \code{ParmParse}. The device side of such keys will be supported at a later release:
+\begin{lstlisting}[language=C++]
+std::string profile;  amrex::ParmParse("problem").query("profile", profile);
+\end{lstlisting}
+
+\section{The initial state and the other device hooks}
+\label{sec:device_hooks}
+\code{ProblemInitCell} sets the initial state. Every problem that does not start from a restart file needs it. When the initial grids are built, it is called once for every cell and every species:
+\begin{lstlisting}[language=C++]
+AMREX_GPU_HOST_DEVICE
+void ProblemInitCell(Real x, Real y, Real z, int s,
+                     SpeciesPrimitiveState& prim, MagneticState& mag,
+                     const ProblemParams& params) {
+    const Real rho0 = params.get("rho_0");
+    prim.rho = (s == 0) ? rho0 : 0.1 * rho0;      // species 0: H+, species 1: H
+    prim.vx = prim.vy = prim.vz = 0.0;
+    prim.pressure = 0.1 * prim.rho;
+    mag.Bx = 0.0;  mag.By = 1.0;  mag.Bz = 0.0;  mag.psi = 0.0;
+}
+\end{lstlisting}
+\code{(x, y, z)} is the centre of the cell ($z=0$ in 2D; $y=z=0$ in 1D). The hook fills \code{prim}, the density, velocity and pressure of species \code{s}, and \code{mag}, the magnetic field and the cleaning potential $\psi$. The field is shared by all species, so only the call with $s=0$ sets it. A species that is absent from a cell gets $\rho=0$; an exact vacuum is allowed for a particular species but has only partiallybe tested. A species with a positive density needs a positive pressure. The electron density then follows from quasi-neutrality, $n_e=\sum_sZ_sn_s$ (it is never set by hand). The meaning of \code{prim.pressure} depends on the electron model:
+\begin{itemize}
+    \item with the models \code{None} and \code{EqualTemperature}, it is the full pressure of the fluid, which for \code{EqualTemperature} includes the pressure of its electrons, $(1+Z_s)n_sT$;
+    \item with \code{Evolved} it is the pressure of the ions alone; the electron temperature comes from the separate hook \code{ProblemInitElectronTemperature}, whose default gives the electrons the temperature of the ions.
+\end{itemize}
+With a background field (\code{enable\_background\_field}), \code{mag} is the evolved part $\mathbf B_1$ of the field, not the total.
+
+\paragraph{Rules for device hooks (GPU compatible functions).} \code{ProblemInitCell} carries the mark \code{AMREX\_GPU\_HOST\_DEVICE}. Hooks with this mark run inside the cell loops of the solver, which a GPU build executes on the device. Such a hook may use only its arguments and code that can run on the device: no \code{std::string} or \code{std::vector}, no memory allocation, no printing and no calls to functions that exist only on the host. Parameters come from \code{params}. A CPU build would accept more, but a problem that keeps to these rules builds for a GPU without change. The device hooks by default are those that set the state of cells e.g., (\code{ProblemInitCell}, \code{ProblemUserBoundary}, \code{ProblemObstacle}, \code{ProblemAbsorbingTarget} and \code{ProblemBackgroundField}), the refinement criterion \code{ProblemTagCell}, the body force \code{ProblemBodyForce}, the collision frequency \code{ProblemCollisionRate}, the electron temperature at the start and at the boundaries (\code{ProblemInitElectronTemperature} and \code{ProblemUserBoundaryElectronTemperature}), and the photon flux that enters the domain, \code{ProblemPhotoInflowFlux}.
+
+\section{The refinement criterion: \texttt{ProblemTagCell}}
+\label{sec:tagging}
+With more than one level (\key{amr.max\_level}~$>0$), the solver decides at every regrid which cells of a level to refine. It asks the hook
+\begin{lstlisting}[language=C++]
+AMREX_GPU_HOST_DEVICE
+bool ProblemTagCell(int lev, Real x, Real y, Real z,
+                    const amrex::Array4<const Real>& cons,
+                    int i, int j, int k, const ProblemParams& params);
+\end{lstlisting}
+once for every cell of level \code{lev} and every species, and refines the cell if any of these calls returns true. \code{cons} holds the conserved variables of one species, with its ghost cells filled, so neighbours can be read: \code{cons(i,j,k,D\_INDEX)} is the density, \code{MX\_INDEX}, \code{MY\_INDEX} and \code{MZ\_INDEX} the momentum components and \code{ENG\_INDEX} the energy. The hook is not told which species it sees, so a criterion meant for one species must recognize it from the values. The time of the regrid is available as \code{params.get("tulip\_time")}. A second form of the hook receives the magnetic field as well, as the array \code{mag} with the components \code{BX\_INDEX}, \code{BY\_INDEX}, \code{BZ\_INDEX} and \code{PSI\_INDEX}; it takes the argument \code{const amrex::Array4<const Real>\& mag} right after \code{cons}. A problem writes one of the two forms.
+
+The default criterion refines a cell where the density of a species jumps across it, along any direction:
+\begin{equation}
+|\rho_{i+1}-\rho_{i-1}|>\epsilon\,\min(\rho_{i+1},\rho_{i-1}),
+\end{equation}
+and likewise along $y$ and $z$. The threshold $\epsilon$ is $0.1$; a problem that declares the parameter \code{amr\_thresh} can set it in the deck.
+
+\begin{caution}
+The default criterion reads the neighbours along $y$ even in a 1D build, where they do not exist. A 1D problem with refinement must therefore write its own \code{ProblemTagCell}, which compares neighbours along $x$ only.
+\end{caution}
+
+\section{Boundary states}
+\label{sec:boundary_hooks}
+Each face of the domain has the boundary type set in the deck (Section~\ref{sec:boundaries}). On faces of type \code{userdef}, and where the gas flows into the domain through a face of type \code{open\_inflow}, the ghost cells take the state given by
+\begin{lstlisting}[language=C++]
+AMREX_GPU_HOST_DEVICE
+void ProblemUserBoundary(int idim, int side, Real x, Real y, Real z, Real time, int s,
+                         SpeciesPrimitiveState& prim, MagneticState& mag,
+                         const ProblemParams& params);
+\end{lstlisting}
+\code{idim} is the direction normal to the face (0, 1 or 2 for $x$, $y$, $z$), \code{side} is 0 for the lower and 1 for the upper face, and $(x,y,z)$ is the centre of the ghost cell. The hook is called once for every species, which fills \code{prim}, and once more with $s=0$ for the field, which fills \code{mag}. A species given $\rho\le0$ or $p\le0$ is copied from the interior on that face instead (a zero-gradient boundary). With evolved electrons, the electron temperature of the ghost cells comes from \code{ProblemUserBoundaryElectronTemperature}, which by default returns the ion temperature.
+
+\section{Units}
+\label{sec:units_problem}
+The solver works in code units only (Section~\ref{sec:units}). The problem must therefore convert its physical inputs itself, which is easiest with the helper class \code{CodeUnits} of \file{src/Core/Units.H}:
+\begin{lstlisting}[language=C++]
+#include "src/Core/Units.H"
+//                L0 [cm]  rho0 [g/cm3]  v0 [cm/s]  mass unit [g]
+const CodeUnits u(3.85e9,  1.326e-10,    1.28e6,    PhysicalConstants::m_p_cgs);
+const Real T     = u.temperature(1.0e4);       // 10^4 K in code units
+const Real sigma = u.crossSection(6.3e-18);    // cm^2 -> code units
+const Real E     = u.energyEV(13.6);           // eV per particle -> code units
+\end{lstlisting}
+The four numbers are the length, density and velocity scales and the mass of a particle of code mass 1 (default: the atomic mass unit). \code{CodeUnits} derives the other scales from them (\code{n0}, \code{t0}, \code{P0}, \code{e0}, \code{T0}; the base scales are \code{L0()}, \code{rho0()}, \code{v0()} and \code{massUnit()}). It converts from physical to code units (\code{length}, \code{time}, \code{velocity}, \code{density}, \code{numberDensity}, \code{pressure}, \code{temperature}, \code{energyErg}, \code{energyEV}, \code{crossSection}, \code{photonFlux}, \code{volumetricRate}, \code{rateCoefficient}, \code{coolingRate}, \code{speedOfLight}) and back (\code{lengthCm}, \code{timeS}, \code{velocityCmS}, \code{densityGCm3}, \code{temperatureK}, \code{energyEVFromCode}). \code{PhysicalConstants} holds the CGS and SI values of the physical constants (CODATA 2018; \citealt{tiesinga2021}) and common astronomical quantities: the nominal values of IAU 2015 Resolution B3 \citep{prsa2016}, the astronomical unit of IAU 2012 Resolution B2 \citep{iau2012au} and the Julian year.
+
+A problem that uses a chemistry file must also write the hook
+\begin{lstlisting}[language=C++]
+CodeUnits ProblemCodeUnits(const ProblemParams& params);
+\end{lstlisting}
+which returns its code units. TULIP needs them to convert the file, which is written in physical units (Section~\ref{sec:chem_units_hook}). It is good practice to use the same function for the problem's own conversions, so that the two can never disagree.
+
+\section{Source terms of a problem}
+\label{sec:own_sources}
+Physics that the modules do not cover can be added as a class derived from \code{SourceTerm} (\file{src/Physics/Sources/SourceTerm.H}) and registered in the hook \code{ProblemSetupSources}. A source is one of two kinds:
+\begin{itemize}
+    \item \emph{stiff}: integrated implicitly by CVODE \citep{hindmarsh2005sundials,gardner2022sundials} in the stiff half steps, cell by cell. Use this kind for anything fast compared with the time step, such as reactions, friction or heat exchange;
+    \item \emph{explicit}: evaluated in both stages of the Runge--Kutta step of the fluid, like the flux divergence. Use it for slow forces and heating.
+\end{itemize}
+
+\paragraph{A stiff source} returns \code{true} from \code{isStiff()} and implements \code{computeRHS(registry, y, dydt, time)}. This function receives the state \code{y} of one cell and adds its rates of change to \code{dydt}. The state vector holds the five conserved variables of every species in turn (density, three momentum components, energy), then $B_x,B_y,B_z,\psi$, then the electron thermal energy if the electrons are evolved. The example turns species A into species B at the rate $k\rho_{\rm A}$. The product receives the momentum and energy of the converted mass, so that the totals over both species are conserved:
+\begin{lstlisting}[language=C++]
+class DecaySource : public SourceTerm {
+public:
+    explicit DecaySource(Real k) : m_k(k) {}
+    bool isStiff() const override { return true; }
+    std::string name() const override { return "decay A -> B"; }
+    void computeRHS(const SpeciesRegistry& reg, const Real* y, Real* dydt,
+                    Real time) const override {
+        const int a = reg.findSpeciesIndex("A"), b = reg.findSpeciesIndex("B");
+        const int ns = reg.numSpecies();
+        const SpeciesConservedState ua =
+            StateVectorView(y, ns).getSpeciesConserved(a);
+        if (!(ua.rho > 0.0)) return;
+        const Real k = m_k;
+        auto both = [&](TargetType t, Real v) {
+            addRate(dydt, EquationTarget{t, a}, ns, -k * v);
+            addRate(dydt, EquationTarget{t, b}, ns, +k * v);
+        };
+        both(TargetType::SpeciesMass, ua.rho);
+        both(TargetType::SpeciesMomentumX, ua.mx);
+        both(TargetType::SpeciesMomentumY, ua.my);
+        both(TargetType::SpeciesMomentumZ, ua.mz);
+        both(TargetType::SpeciesEnergy, ua.energy);
+    }
+private:
+    Real m_k;
+};
+
+void ProblemSetupSources(SourceManager& sm, const ProblemParams& p) {
+    sm.addSource(std::make_shared<DecaySource>(p.get("k")));
+}
+\end{lstlisting}
+The example reads the conserved variables of a species with \code{getSpeciesConserved(s)}. The same view \code{StateVectorView(y, ns)} also gives its primitive variables with \code{getSpeciesPrimitive(s, registry)} and its temperature with \code{getSpeciesTemperature(s, registry)}. The number densities, temperatures and electron density of the cell are collected by \code{makeElectronCellState(state, registry)}. These derived quantities are computed once per evaluation and shared by all sources. Heat that a source releases or absorbs should go through \code{routeEnergy(dydt, channel, cell, params, rate)}, which shares it among the species and the electrons with the energy routing of Section~\ref{sec:routing}. A stiff source should follow a few rules, because CVODE differentiates it numerically:
+\begin{itemize}
+    \item its rates must be smooth functions of the state and must vanish when the species they consume vanish;
+    \item it must never divide by a density without first testing that the density is positive;
+    \item it must not change $B_x$, $B_y$, $B_z$ or $\psi$.
+\end{itemize}
+A stiff source may also implement \code{isActive(registry, y)}, which returns false in cells where the source is exactly zero; the stiff step then skips the integration there if no other source is active.
+
+\paragraph{An explicit source} implements \code{compute(registry, rho, vel, pressure, mag, source, time, dt)}, or \code{computeSpatial}, which also receives the cell centre $(x,y,z)$. It adds its rates to \code{source.species[s].mass}, \code{.momentum} and \code{.energy}. With the force split on (the default; Chapter~\ref{ch:force_split}), TULIP does not apply the momentum source $F_s$ of an explicit term to species $s$ directly. It adds up the sources of all species and gives each species the share $(\rho_s/\rho)\sum_j F_j$ in the fluid step; the stiff half steps then add the remainder $F_s-(\rho_s/\rho)\sum_j F_j$ together with the friction. This treatment is meant for physical forces, such as gravity or an electric field. A momentum source that is not a force should not be split this way, for example a sponge layer that relaxes each species toward a prescribed state. Such a term must override \code{isSpeciesForce()} to return \code{false}: its momentum source is then added to species $s$ unchanged in the fluid step, and nothing is passed to the stiff half steps. \code{isSpeciesForce()} returns \code{true} by default.
+
+\section{Engines}
+\label{sec:engines}
+An \emph{engine} is a source term that registers itself under a name, so that a problem can switch it on with \code{config.enableEngine("name")}. The modules of Chapter~\ref{ch:physics} are engines, named \code{collisions}, \code{photoionization}, \code{cooling}, \code{reactions} and \code{body\_force}; the flags of \code{PhysicsConfig} are shorthands for them. A problem can write an engine of its own in any \file{.cpp} file of its directory and register it at the end of that file:
+\begin{lstlisting}[language=C++]
+TULIP_REGISTER_ENGINE(my_engine, "what it does",
+    (),     // hooks the engine needs
+    (),     // hooks the problem may implement
+    [](Tulip::EngineContext& ctx) -> std::shared_ptr<Tulip::SourceTerm> {
+        return std::make_shared<MyEngine>(ctx.params);
+    })
+\end{lstlisting}
+The two lists name hooks by their identifiers, for example \code{(Tulip::Hook::CollisionRate)}; a hook in the first list is checked at start-up like the hooks of the built-in modules. The factory receives the configuration, the species registry and the problem parameters, and returns the source term. The start-up table lists every registered engine as enabled or disabled, and an unknown name in \code{enableEngine} stops the run. \file{src/Physics/Sources/Templates/EngineTemplate.H} is a commented blueprint of an engine. \file{ProblemPhysicsTemplates.H}, in the same directory, holds commented example implementations of the physics hooks (collision rates, photoionization set-up, cooling, reaction rates, electron temperatures and the electron--species heat exchange), ready to be copied into a problem.
+
+\section{Changing a solver file for one problem}
+\label{sec:overrides}
+Sometimes a problem needs a change in the solver itself. A problem can carry its own copy of a solver file, which is then compiled in place of the original, while all other problems keep using the original:
+\begin{lstlisting}[language=bash]
+tools/tulip-override src/Numerics/SolverRHS.cpp Problems/my_problem
+\end{lstlisting}
+A \file{.cpp} file is copied into the problem directory itself, a header to the same relative path under \file{Problems/my\_problem/src/}. The script records a checksum of the original in \file{tulip\_overrides.txt}. From then on, every build lists the files that the problem overrides and warns that a copy is \code{OUT OF DATE} when the original has changed since the copy was made; the log of every run lists the copies again. Headers are searched in the problem directory first, so an overridden header is seen by every file of the build, the solver's own included. When the set of overridden files changes, the build recompiles the solver and the problem by itself.
+
+\section{Compile-time configuration: \texttt{Config.H}}
+\label{sec:config_h}
+\file{Config.H} is optional (legacy code). It holds macros that must be known before the solver headers are read. There are three:
+\begin{itemize}
+    \item \code{TULIP\_POSITIVITY\_FLOOR}, default $10^{-12}$ in code units. It is the density given to a species whose density came out negative, and the pressure used in a cell where no species has a positive pressure (Section~\ref{sec:floors});
+    \item \code{TULIP\_NEGLIGIBLE\_FRACTION\_LO} and \code{TULIP\_NEGLIGIBLE\_FRACTION\_HI}, defaults $10^{-21}$ and $10^{-19}$, the mass fractions below which a species counts as negligible in the stiff step (Section~\ref{sec:negligible_species}).
+\end{itemize}
+A problem whose physical densities or pressures fall below $10^{-12}$ in code units must lower the floor, for example with the line \code{\#define TULIP\_POSITIVITY\_FLOOR 1.0e-30}, placed before any other line of \file{Config.H}, and move the two negligible-species limits down with it.

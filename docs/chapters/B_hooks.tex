@@ -1,0 +1,219 @@
+\chapter{Hook Reference}
+\label{app:hooks}
+
+Hooks are the functions through which a problem tells TULIP what to simulate (Section~\ref{sec:organization} and Chapter~\ref{ch:problem}). This appendix lists every hook with its exact signature, says when TULIP calls it and what it must return, and gives the default that runs if the problem does not write it. The hooks are declared in \file{src/Core/ProblemInterface.H} and \file{src/Physics/Radiation/PhotoHooks.H}; the comments there describe every argument.
+
+\paragraph{Rules that apply to all hooks.}
+\begin{itemize}
+    \item \code{ProblemSetupPhysics} is the only hook without a default: every problem writes it.
+    \item Every other hook has a default in the solver. A function of the problem with the same name and signature replaces the default when the program is linked. A function with the right name but a different signature does not: the build stops, because the files of a problem are compiled with \code{-Werror=missing-prototypes} (Clang) or \code{-Werror=missing-declarations} (GCC; Section~\ref{sec:build}).
+    \item At start-up, TULIP calls the hooks that the switched-on modules need once, with test arguments. If the default of a needed hook runs, the problem did not write it: the run stops and prints the signature to implement. Otherwise the log lists, for every needed hook, whether it comes from the problem, from the chemistry file or from the default.
+    \item If the deck names a chemistry file, its blocks provide some hooks (marked \emph{chemistry file} below). A problem that writes such a hook as well, for the same physics, stops at start-up, since one of the two would otherwise replace the other without a word.
+    \item Hooks marked \code{AMREX\_GPU\_HOST\_DEVICE} run inside device kernels and follow the rules of Section~\ref{sec:device_hooks}. The others run on the host.
+    \item All quantities are in code units, with temperatures in energy units ($k_B=1$; Section~\ref{sec:units}).
+\end{itemize}
+
+\lstdefinestyle{hook}{language=C++,basicstyle=\ttfamily\footnotesize,aboveskip=4pt,belowskip=4pt}
+\newcommand{\hook}[1]{\Needspace{7\baselineskip}\subsection*{\texttt{#1}}\addcontentsline{toc}{subsection}{\texttt{#1}}}
+
+\section{Set-up hooks}
+These hooks run once, at start-up, on the host.
+
+\hook{ProblemSetupPhysics}
+\begin{lstlisting}[style=hook]
+void ProblemSetupPhysics(PhysicsConfig& config);
+\end{lstlisting}
+Registers the species and switches on the modules, the electron model and the engines (Section~\ref{sec:physicsconfig}). Required; there is no default.
+
+\hook{ProblemDeclareParameters}
+\begin{lstlisting}[style=hook]
+void ProblemDeclareParameters(ParameterSet& params);
+\end{lstlisting}
+Declares the keys of the \code{[problem]} section of the deck, with their defaults, descriptions and ranges (Section~\ref{sec:problem_params}). \emph{Default:} no keys; a deck with \code{problem.} keys then stops the run.
+
+\hook{ProblemCodeUnits}
+\begin{lstlisting}[style=hook]
+CodeUnits ProblemCodeUnits(const ProblemParams& params);
+\end{lstlisting}
+Returns the units of the problem, \code{CodeUnits(L0\_cm, rho0\_g\_cm3, v0\_cm\_s, mass\_unit\_g)}; the mass unit defaults to the atomic mass unit (Section~\ref{sec:units_problem}). Called when the deck names a chemistry file, which is converted with these units; the problem should use the same function for its own conversions. \emph{Default:} stops the run, so a problem with a chemistry file must write it.
+
+\hook{ProblemSetupSources}
+\begin{lstlisting}[style=hook]
+void ProblemSetupSources(SourceManager& sm, const ProblemParams& params);
+\end{lstlisting}
+Adds source terms of the problem's own to the source manager (Section~\ref{sec:own_sources}). \emph{Default:} adds nothing.
+
+\hook{ProblemSetupSpecies}
+\begin{lstlisting}[style=hook]
+void ProblemSetupSpecies(SpeciesRegistry& registry);
+\end{lstlisting}
+An older way to register the species, directly in the registry. It is called only if neither \code{config.addSpecies} nor the \code{[species]} blocks of a chemistry file gave any species. New problems use \code{config.addSpecies}. \emph{Default:} registers nothing.
+
+\section{State hooks}
+These hooks set the state of cells: the initial state, the ghost cells of the boundaries, immersed bodies, the background field, the target of absorbing layers, and the refinement. They run on the device.
+
+\hook{ProblemInitCell}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+void ProblemInitCell(Real x, Real y, Real z, int s, SpeciesPrimitiveState& prim,
+                     MagneticState& mag, const ProblemParams& params);
+\end{lstlisting}
+Sets the initial primitive state of species \code{s} at the cell centre $(x,y,z)$, and the evolved field $\mathbf B_1$ and $\psi$ in \code{mag}; the field is taken from the call with $s=0$. What \code{prim.pressure} means depends on the electron model (Section~\ref{sec:device_hooks}). Needed for every run that does not restart. \emph{Default:} a uniform gas at rest, $\rho=1$, $p=1$, $\mathbf B=0$.
+
+\hook{ProblemUserBoundary}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+void ProblemUserBoundary(int idim, int side, Real x, Real y, Real z, Real time, int s,
+                         SpeciesPrimitiveState& prim, MagneticState& mag,
+                         const ProblemParams& params);
+\end{lstlisting}
+The state of the ghost cells of a \code{userdef} face, and of the inflow part of an \code{open\_inflow} face (Section~\ref{sec:boundaries}). \code{idim} is the direction (0, 1, 2 for $x$, $y$, $z$), \code{side} is 0 for the lower and 1 for the upper face, and $(x,y,z)$ is the centre of the ghost cell. The hook is called once per species, of which only \code{prim} is used; a density or pressure that is not positive makes that species \code{zero\_gradient} there. It is called once more with $s=0$ for the field ghost cells, of which only \code{mag} is used. Needed when a face has one of these two types; the run stops otherwise.
+
+\hook{ProblemObstacle}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+bool ProblemObstacle(Real x, Real y, Real z, Real time, int s, ObstacleState& obs,
+                     const ProblemParams& params);
+\end{lstlisting}
+Returns true if the cell centre lies inside an immersed body, and then fills \code{obs.prim} for species \code{s} and \code{obs.mag}; with evolved electrons, \code{obs.has\_T\_e = true} and \code{obs.T\_e} set the electron temperature inside the body (Section~\ref{sec:bodies}). The shape must not depend on \code{s}. Needed with \code{config.has\_obstacle}. \emph{Default:} no body anywhere.
+
+\hook{ProblemBackgroundField}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+void ProblemBackgroundField(Real x, Real y, Real z, Real time, Vector3& B0,
+                            const ProblemParams& params);
+\end{lstlisting}
+Sets the background field $\mathbf B_0$, which must be curl-free and divergence-free (Section~\ref{sec:background}). Needed with \code{config.enable\_background\_field}. \emph{Default:} $\mathbf B_0=0$.
+
+\hook{ProblemAbsorbingTarget}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+bool ProblemAbsorbingTarget(Real x, Real y, Real z, Real time, int s,
+                            SpeciesPrimitiveState& prim, MagneticState& mag,
+                            const ProblemParams& params);
+\end{lstlisting}
+The state towards which an absorbing layer relaxes species \code{s}: fill \code{prim} and \code{mag} and return true, or return false to let the species leave freely (Section~\ref{sec:absorbing}). Fill the same \code{mag} for every species. \emph{Default:} the initial state from \code{ProblemInitCell}, for every species.
+
+\hook{ProblemTagCell}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+bool ProblemTagCell(int lev, Real x, Real y, Real z, const amrex::Array4<const Real>& cons,
+                    int i, int j, int k, const ProblemParams& params);
+AMREX_GPU_HOST_DEVICE
+bool ProblemTagCell(int lev, Real x, Real y, Real z, const amrex::Array4<const Real>& cons,
+                    const amrex::Array4<const Real>& mag,
+                    int i, int j, int k, const ProblemParams& params);
+\end{lstlisting}
+Returns true if cell $(i,j,k)$ of level \code{lev} should be refined (Section~\ref{sec:tagging}). It is called once per species, with the conserved variables of that species in \code{cons}, and a cell is refined if any call returns true. A problem writes one of the two forms; the second also receives the magnetic field. \emph{Default:} refine where the density changes by more than a fraction \code{amr\_thresh} (0.1, or the value of a declared key \code{problem.amr\_thresh}) across the cell in any direction.
+
+\hook{ProblemInitElectronTemperature}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+Real ProblemInitElectronTemperature(Real x, Real y, Real z, Real T_ion,
+                                    const ProblemParams& params);
+\end{lstlisting}
+With evolved electrons: the initial electron temperature. \code{T\_ion} is the temperature of the charged species of the cell, $\sum_sp_s/\sum_sn_s$ over them. The initial electron pressure is $n_eT_e$, added to the ion pressures of \code{ProblemInitCell}. \emph{Default:} $T_e=T_{\rm ion}$.
+
+\hook{ProblemUserBoundaryElectronTemperature}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+Real ProblemUserBoundaryElectronTemperature(int idim, int side,
+                                            Real x, Real y, Real z, Real time,
+                                            Real T_ion, const ProblemParams& params);
+\end{lstlisting}
+With evolved electrons: the electron temperature in the ghost cells of a \code{userdef} face, and of an \code{open\_inflow} face where the plasma flows in. \emph{Default:} $T_e=T_{\rm ion}$ of the ghost state.
+
+\section{Source hooks}
+These hooks give the rates of the physical processes (Chapter~\ref{ch:physics}). Except for the body force and the collision frequency, they run on the host inside the stiff integration of a cell.
+
+\hook{ProblemBodyForce}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+void ProblemBodyForce(Real x, Real y, Real z, Real time, int s, Vector3& g,
+                      const ProblemParams& params);
+\end{lstlisting}
+The acceleration $\mathbf g$ of species \code{s}; TULIP adds the force density $\rho_s\mathbf g$ and its work $\rho_s\mathbf u_s\cdot\mathbf g$ (Section~\ref{sec:gravity}). Needed with the engine \code{body\_force} (\code{config.has\_body\_force}). \emph{Default:} $\mathbf g=0$.
+
+\hook{ProblemCollisionRate}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+Real ProblemCollisionRate(int s1, int s2, Real rho1, Real rho2, const Vector3& u1,
+                          const Vector3& u2, Real T1, Real T2, Real v_rel,
+                          const ProblemParams& params);
+\end{lstlisting}
+The symmetric collision frequency $\nu$ of the pair $(s_1,s_2)$: the friction on $s_1$ is $\nu\,\mu_\rho(\mathbf u_2-\mathbf u_1)$ with $\mu_\rho=\rho_1\rho_2/(\rho_1+\rho_2)$ (Section~\ref{sec:collisions}). Needed with the engine \code{collisions}. \emph{Default:} the \code{[collisions]} and \code{[collision]} blocks of a chemistry file; without them, $\nu=0$.
+
+\hook{ProblemRadiativeCooling}
+\begin{lstlisting}[style=hook]
+Real ProblemRadiativeCooling(const Real* species_rho, const Real* species_T, Real T_mix,
+                             Real T_e, const ProblemParams& params);
+\end{lstlisting}
+The optically thin energy loss $\Lambda\ge0$ of the cell, per unit volume and time (Section~\ref{sec:cooling}). \code{species\_T} holds the temperatures $T_s=p_s/(d_sn_s)$, \code{T\_mix} is the temperature $\sum_sp_s/\sum_sd_sn_s$ of the whole gas, and \code{T\_e} is the electron temperature, or 0 with \code{ElectronModel::None}. Needed with the engine \code{cooling}. \emph{Default:} the \code{[cooling]} blocks of a chemistry file; without them, no cooling.
+
+\hook{ProblemSetupReactions}
+\begin{lstlisting}[style=hook]
+void ProblemSetupReactions(ReactionNetwork& network, const SpeciesRegistry& registry,
+                           const ProblemParams& params);
+\end{lstlisting}
+Lists the reactions with \code{network.add} (Section~\ref{sec:reactions}). Called once, at start-up; the network is then checked. Needed with the engine \code{reactions}. \emph{Default:} the \code{[reaction]} blocks of a chemistry file; without them, no reactions.
+
+\hook{ProblemReactionRate, ProblemReactionRates}
+\begin{lstlisting}[style=hook]
+Real ProblemReactionRate(int rxn_id, const ElectronCellState& cell,
+                         const ProblemParams& params);
+void ProblemReactionRates(int num_reactions, const ElectronCellState& cell,
+                          const ProblemParams& params, Real* rates);
+\end{lstlisting}
+The rate of a reaction, in events per unit volume and time, never negative. \code{rxn\_id} is the index that \code{network.add} returned. A problem writes one of the two: the first gives one reaction per call, the second fills \code{rates} for all reactions of the cell at once, which is faster when the rates share work. Needed with the engine \code{reactions}. \emph{Default:} the rates of the \code{[reaction]} blocks of a chemistry file. Without them, the second form calls the first for each reaction, and the default of the first returns 0.
+
+\hook{ProblemElectronExchangeRate}
+\begin{lstlisting}[style=hook]
+Real ProblemElectronExchangeRate(int s, const ElectronCellState& cell,
+                                 const ProblemParams& params);
+\end{lstlisting}
+With evolved electrons: the coefficient $C_{es}\ge0$ of the heat exchange $Q_{es}=C_{es}(T_e-T_s)$ between the electrons and species \code{s}, in energy per unit volume, time and temperature (Section~\ref{sec:exchange}). \emph{Default:} the \code{[electron\_collisions]} and \code{[electron\_collision]} blocks of a chemistry file; without them, no exchange.
+
+\hook{ProblemEnergyRouting}
+\begin{lstlisting}[style=hook]
+bool ProblemEnergyRouting(EnergyChannel channel, const ElectronCellState& cell,
+                          EnergyRouting& routing, const ProblemParams& params);
+\end{lstlisting}
+Chooses which components receive an energy rate of the given channel: fill the non-negative weights of \code{routing} and return true, or return false to keep the built-in rule (Section~\ref{sec:routing}). The engine normalizes the weights. \emph{Default:} returns false.
+
+\section{Photoionization hooks}
+These hooks are declared in \file{src/Physics/Radiation/PhotoHooks.H} (Section~\ref{sec:photo}).
+
+\hook{ProblemSetupPhotoionization}
+\begin{lstlisting}[style=hook]
+void ProblemSetupPhotoionization(PhotoChemistry& chem, const ProblemParams& params);
+\end{lstlisting}
+Defines the spectral bins and the absorption channels, in code units. Called once, at start-up. Needed with the engine \code{photoionization}. \emph{Default:} the \code{[spectrum]}, \code{[bin]} and \code{[photoionization]} blocks of a chemistry file; without them, the run stops.
+
+\hook{ProblemPhotoelectronOutcome}
+\begin{lstlisting}[style=hook]
+void ProblemPhotoelectronOutcome(const PhotoQuery& query, const PhotoCellState& cell,
+                                 PhotoOutcome& out, const ProblemParams& params);
+\end{lstlisting}
+What the photoelectron of one absorption does: \code{out.eta} is the fraction of its energy that heats the gas (between 0 and 1) and \code{out.yield[c]} the number of secondary ionizations in channel \code{c}. \emph{Default:} the \code{[photoelectrons]} block of a chemistry file; without it, $\eta=1$ and no secondary ionizations.
+
+\hook{ProblemPhotoInflowFlux}
+\begin{lstlisting}[style=hook]
+AMREX_GPU_HOST_DEVICE
+Real ProblemPhotoInflowFlux(int bin, Real y, Real z, Real time, Real F0_b,
+                            const ProblemParams& params);
+\end{lstlisting}
+The photon flux of a bin entering the domain at the point $(y,z)$ of the $x_{\min}$ face; \code{F0\_b} is the flux of the bin from the set-up. Use it for a beam, a shadow or a flux that varies in time. \emph{Default:} \code{F0\_b}, uniform and constant.
+
+\section{Data types used by the hooks}
+\begin{description}[leftmargin=1.5em]
+    \item[\code{SpeciesPrimitiveState}:] \code{rho}, \code{vx}, \code{vy}, \code{vz}, \code{pressure} of one species; all zero when created.
+    \item[\code{MagneticState}:] \code{Bx}, \code{By}, \code{Bz} and \code{psi}; all zero when created.
+    \item[\code{Vector3}:] the components \code{x}, \code{y}, \code{z}.
+    \item[\code{ObstacleState}:] \code{prim} and \code{mag}, the state of the body; \code{has\_T\_e} and \code{T\_e}, the electron temperature in the body. Its fields \code{is\_inside} and \code{normal} are not used by the solver.
+    \item[\code{ElectronCellState}:] the state of a cell inside the stiff integration: for every species \code{s} the mass density \code{rho[s]}, number density \code{n[s]}, pressure \code{p[s]}, temperature \code{T[s]} $=p_s/(d_sn_s)$, thermal particles \code{dof[s]} ($d_s$), charge \code{Z[s]}, mass \code{m[s]} and adiabatic index \code{gamma[s]}; and \code{n\_e}, \code{p\_e}, \code{T\_e}, \code{gamma\_e}, \code{n\_heavy} $=\sum_sn_s$, \code{num\_species}, and the flags \code{electrons\_evolved} and \code{equal\_e\_i\_temp}. Without evolved or equal-temperature electrons, \code{p\_e} and \code{T\_e} are 0.
+    \item[\code{EnergyRouting}:] the weight \code{w\_e} of the electrons (ignored unless they are evolved) and \code{w[s]} of every species.
+    \item[\code{PhotoQuery}:] the \code{channel} and \code{bin} of the absorbed photon, its energy \code{photon\_energy} and the energy \code{excess\_energy} of the photoelectron.
+    \item[\code{PhotoCellState}:] \code{n[s]} of every species, \code{n\_heavy}, \code{n\_e}, the electron fraction \code{x\_e} $=n_e/n_{\rm heavy}$, the cell centre \code{x}, \code{y}, \code{z}, and the level \code{lev}.
+    \item[\code{PhotoOutcome}:] \code{eta} (1 when created) and \code{yield[c]} (0 when created).
+    \item[\code{ProblemParams}:] the numeric keys of the \code{[problem]} section. \code{params.get("<param>")} returns the value of a key, and \code{params.has("<param>")} tells whether the deck gave an optional one (Section~\ref{sec:problem_params}).
+\end{description}

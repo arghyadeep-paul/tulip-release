@@ -1,0 +1,50 @@
+\chapter{Testing}
+\label{ch:testing}
+
+The directory \file{tests/} holds the tests that come with TULIP. They are useful in two situations: after installing TULIP on a new machine, to check that everything works, and after changing the solver or a problem, to check that nothing else broke. The tests need AMReX and SUNDIALS, found as for a build (the links in the top directory, or \code{AMREX\_HOME} and \code{SUNDIALS\_ROOT}; Chapter~\ref{ch:install}). To avoid compiling AMReX again for every test, they reuse the AMReX object files of an earlier build: \file{Problems/blast\_2d} for 2D and \file{Problems/orszag\_tang\_3d} for 3D. Run \code{make} in these directories first, or point \code{SEED\_BUILD} (2D) and \code{SEED\_BUILD\_3D} (3D) to other build directories of the same dimension.
+
+\paragraph{Unit tests.} Each unit test checks one part of the code in isolation, against exact results, closed formulas or reference solutions. \file{tests/run\_unit\_tests.sh} builds and runs them all and prints one \code{[PASS]} or \code{[FAIL]} line per check:
+\begin{lstlisting}[language=bash]
+(cd Problems/blast_2d && make -j 8)
+tests/run_unit_tests.sh
+\end{lstlisting}
+The script exits with status 0 if every check passed. It covers:
+\begin{itemize}
+    \item the parameter table: \file{tests/check\_parameter\_table.sh} checks that every key the solver reads is in the table of \file{src/Core/CoreParameters.cpp}, so that \code{-{}-help-params} misses none;
+    \item the reading of the deck: defaults, overrides, keys in any case, and the rejection of unknown keys, values out of range, non-integers, values that are not among the choices, missing required keys, and problem keys for a problem that declares none;
+    \item the hooks: a hook that the problem does not write runs its default, and every hook has a name, a signature and a description;
+    \item the engine registry: engines are found by name and run in a fixed order, and an engine name used twice is rejected;
+    \item the reaction parser: reactants, products, electrons and photons, the rules that share momentum and energy among the products (Section~\ref{sec:reactions}), and the rejection of wrong reactions;
+    \item the chemistry file: every rate law against its formula, the hydrogen network of \file{Problems/hydrogen\_escape\_2D} against the numbers of its sources, the sharing of recombination photons, the momentum symmetry of the collision laws, and the rejection of wrong files;
+    \item the split formulation of the fluid equations: for one ion fluid it gives exactly the classical single-fluid MHD flux, with and without a background field; the magnetic force is shared without loss of momentum; the gyro coupling conserves momentum and only dissipates;
+    \item basic invariants of the flux: wave speeds, preservation of a uniform flow, the hydrodynamic limit, neutral fluids that do not feel the field, divergence cleaning, arbitrary adiabatic indices, symmetry under a swap of the axes, and near-vacuum states;
+    \item the photoionization engine: the absorbed photons in thin and thick cells, conservation of mass, momentum and energy, the rates of every channel, radiation pressure, the recipients of the heat, the energy guard of the photoelectrons, and the integration of one cell by CVODE against a high-order reference;
+    \item the electron model: the conversions between entropy, pressure and energy, the positivity repairs, the heat exchange, the routing of energy to the recipients, recombination, charge exchange and the thermal relaxation between fluids of unequal mass;
+    \item trace species: the groups, the common state of a group, and the dual energy (Chapter~\ref{ch:trace_dual});
+    \item the ray transport, on two MPI ranks: exact attenuation over several levels, agreement with a uniform fine grid, resolved shadows, and a photon budget that closes to round-off.
+\end{itemize}
+Set \code{UNIT\_TEST\_OUT} to a directory to keep the test programs and their logs. The build of the unit tests needs a Fortran runtime for the AMReX objects; \code{FC} names the Fortran compiler (default \code{gfortran}), and \code{FLIBS} replaces the detected link flags if the detection fails.
+
+\paragraph{Every deck.} \file{tests/check\_decks.sh <dir>} builds every problem of \file{Problems/} in the scratch directory \file{<dir>} and reads each of its decks with \code{tulip -{}-check}. An unknown key, a bad value or a missing hook in any deck makes it fail. This is the quickest check after a change of the solver or of a problem. Names of problems after \file{<dir>} restrict the check to these problems.
+
+\paragraph{Electron model.} \file{tests/verify\_electron\_model.py} runs \file{Problems/electron\_test} and compares the results with analytic solutions:
+\begin{itemize}
+    \item ion-acoustic waves with one and with two ion fluids, and their convergence with resolution;
+    \item the isothermal atmosphere supported by the electron pressure, whose scale height halves without electrons;
+    \item shock tubes with $T_e=T_i$, against the exact Riemann solution, and with $T_e/T_i$ up to 1000;
+    \item conservation of mass, momentum and energy on one and two levels, with and without subcycling \citep{berger1984,berger1989};
+    \item a restart, which must reproduce the uninterrupted run;
+    \item the heat exchange between electrons and ions through the whole solver.
+\end{itemize}
+It also checks two documented limitations: a pattern of $p_e$ that alternates from cell to cell does not push the ions, and the scheme is stable only up to a Courant number of about 1. The script needs Python 3 with NumPy and SciPy (and Matplotlib for the figures of \code{-{}-figs}). Build the two variants in \file{Problems/electron\_test} (\code{make} and \code{make ELECTRON\_MODEL=None}), then run
+\begin{lstlisting}[language=bash]
+python3 tests/verify_electron_model.py \
+    --exe Problems/electron_test/tulip2d.llvm.MPI.ex \
+    --exe-none Problems/electron_test/tulip2d.llvm.MPI.None.ex \
+    --work /tmp/etest
+\end{lstlisting}
+The names of the executables contain the compiler (\code{llvm} here, \code{gnu} with GCC).
+
+\paragraph{New problems.} \file{tests/scaffold/run\_scaffold\_tests.sh <dir>} checks \file{tools/tulip-new} (Section~\ref{sec:new_problem_quick}). It creates a problem for each option, switches on each optional feature in turn (collisions, cooling, reactions, photoionization, both electron models, an immersed body with a body force, a source term of the problem, an engine of the problem, an override of a solver file, everything at once, and a 3D problem), and builds, checks and runs each variant for a few steps.
+
+\paragraph{Regression.} \file{tests/regression/run\_regression.sh} shows whether a change of the code changes any result. It runs short versions of eight 2D problems with two versions of the code, one after the other, and compares the plotfiles byte for byte. Two runs of the same code give identical files, so any difference is a real change. \file{tests/regression/README.txt} explains how to make the reference with a git worktree. The comparison is meant for changes that must not alter the numbers; a change that is allowed to alter them will, of course, fail it. The script passes \key{tulip.pressure\_split=0 tulip.coupled\_dissipation=0} on the command line (variable \code{REGRESSION\_ARGS}), because its references were made before these two switches were on by default (Chapter~\ref{ch:force_split}).

@@ -1,0 +1,340 @@
+\chapter{Physics Modules}
+\label{ch:physics}
+
+The equations of Chapter~\ref{ch:model} describe fluids that move and push each other through the magnetic field. Real gases do much more: their particles collide, react, absorb and emit radiation. In TULIP each of these processes is a \emph{physics module}. This chapter explains what every module does, the equations it adds, how a problem gives it its data, and what it guarantees. Most of the data can be written in a chemistry file instead of C++; Chapter~\ref{ch:chemistry_file} explains how.
+
+\section{How the modules fit together}
+\label{sec:modules_overview}
+
+\paragraph{Source terms.} A module adds a source term $\mathbf S$ to the conservation laws of the fluids, $\partial_t\mathbf U+\nabla\cdot\mathbf F=\mathbf S$. The source changes the mass, momentum or energy of a fluid inside a cell, without moving anything to a neighbouring cell. TULIP treats two kinds of sources differently, because they act on very different time scales.
+\begin{description}[leftmargin=1.5em]
+    \item[Stiff sources] are collisions, reactions, photoionization, radiative cooling and the heat exchange between electrons and fluids. They can change a cell many times faster than the gas moves across it: in a dense gas, two fluids can lock their velocities together in a millionth of a time step. An explicit method would need a correspondingly tiny step. TULIP integrates these sources implicitly with CVODE \citep{hindmarsh2005sundials,gardner2022sundials}, cell by cell, in two half steps of length $\Delta t/2$, one before and one after the fluid update (Strang splitting, Section~\ref{sec:timestep}). A stiff source therefore never limits the time step. Since each cell is integrated on its own, a stiff source cannot depend on the neighbouring cells. The one exception is the photon flux, which is computed for the whole grid before each half step (Section~\ref{sec:photo}).
+    \item[Explicit sources] are uniform gravity, body forces, the Coriolis force and absorbing layers. They are slow compared with the time step, and they are evaluated together with the flux divergence at every stage of the Runge--Kutta fluid update.
+\end{description}
+Immersed bodies are not a source term: they replace the state of the cells inside the body (Section~\ref{sec:bodies}).
+
+\paragraph{Conservation.} Every exchange between two fluids is written as a pair of equal and opposite rates: what one fluid loses, the other gains. The totals over all fluids (and the electrons) of mass, momentum and energy therefore change only through what an outside agent adds or removes: gravity and body forces, absorbed radiation, radiative cooling, absorbing layers and immersed bodies. This holds whatever rates a problem supplies, as long as the rates are not negative.
+
+\paragraph{Notation.} In this chapter $s$ numbers the fluids (species) in the order they were declared. For fluid $s$, $\rho_s$ is the mass density, $m_s$ the particle mass, $n_s=\rho_s/m_s$ the number density, $\mathbf u_s$ the velocity, $p_s$ the pressure, $\gamma_s$ the adiabatic index and $Z_s\ge0$ the charge state. $E_s$ is the total (kinetic plus thermal) energy density of the fluid. Temperatures are in energy units ($k_B=1$, Section~\ref{sec:units}): $T_s=p_s/(d_sn_s)$, where $d_s$ is the number of particles per heavy particle that share the temperature of the fluid. Usually $d_s=1$; a fluid that carries its own electrons has $d_s=1+Z_s$. The electron density is $n_e=\sum_sZ_sn_s$. With evolved electrons, $p_e$ and $T_e=p_e/n_e$ are the electron pressure and temperature, and $e_e=p_e/(\gamma_e-1)$ is the electron thermal energy density.
+
+\paragraph{Modules and their data.} A module is switched on in \code{ProblemSetupPhysics} (Section~\ref{sec:physicsconfig}). It then needs data: a collision frequency, a list of reactions and their rates, a spectrum and cross sections, a cooling function etc. A problem supplies these data in one of two ways:
+\begin{itemize}[leftmargin=*]
+    \item in a block of the chemistry file (Chapter~\ref{ch:chemistry_file}), read when the run starts. The block and the switch must agree, or the run stops (Section~\ref{sec:chem_switches});
+    \item in a C++ hook of the problem (Appendix~\ref{app:hooks}), for physics that the chemistry file cannot express.
+\end{itemize}
+A problem may take some modules from the file and others from hooks, but not the same module from both: a hook written by the problem together with a block that provides the same data stops the run. Table~\ref{tab:modules} lists the modules, their switches and their data sources.
+
+\begin{table}[ht]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{The physics modules: how each is switched on and where its data come from.}
+\label{tab:modules}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.155\textwidth}>{\raggedright\arraybackslash}p{0.282\textwidth}>{\raggedright\arraybackslash}p{0.23\textwidth}L@{}}
+\toprule
+Module & Switch & Chemistry file & Hook \\
+\midrule
+elastic collisions (stiff) & \code{enable\_collisional\_coupling} & \texttt{[collisions]}, \texttt{[collision]} & \code{ProblemCollisionRate} \\
+reactions (stiff) & \code{enable\_chemical\_reactions} & \texttt{[reaction]} & \code{ProblemSetupReactions}, \code{ProblemReactionRate} or \code{ProblemReactionRates} \\
+photoionization (stiff) & \code{enable\_photoionization} & \texttt{[spectrum]}, \texttt{[bin]}, \texttt{[photoionization]}, \texttt{[photoelectrons]} & \code{ProblemSetupPhotoionization}, \code{ProblemPhotoelectronOutcome} \\
+radiative cooling (stiff) & \code{enable\_radiative\_cooling} & \texttt{[cooling]} & \code{ProblemRadiativeCooling} \\
+electron heat exchange (stiff) & \code{electron\_model = Evolved} & \texttt{[electron\_collisions]}, \texttt{[electron\_collision]} & \code{ProblemElectronExchangeRate} \\
+uniform gravity (explicit) & deck key \key{tulip.gravity} & -- & -- \\
+body force (explicit) & \code{has\_body\_force} & -- & \code{ProblemBodyForce} \\
+Coriolis force (explicit) & registered in \code{ProblemSetupSources} & -- & -- \\
+absorbing layer (explicit) & an \code{absorbing} face, \key{absorbing.xlo} etc., or \code{has\_absorbing\_boundary} & -- & \code{ProblemAbsorbingTarget} \\
+immersed body & \code{has\_obstacle} & -- & \code{ProblemObstacle} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+When a stiff source releases or removes heat, the energy is shared among the components of the cell by the energy routing of Section~\ref{sec:routing}.
+
+\section{Elastic collisions}
+\label{sec:collisions}
+
+\paragraph{What it does.} Two fluids that drift through each other rub against each other. Collisions slow down the faster fluid and speed up the slower one (friction), turn the kinetic energy of their relative motion into heat, and carry heat from the hotter fluid to the colder one until their temperatures are equal. TULIP uses the exchange terms of two drifting Maxwellian distributions \citep{burgers1969,schunk1977,schunk2009}. The engine visits every pair of fluids $(s_1,s_2)$ with $s_1<s_2$ in which both densities are positive.
+
+\paragraph{Equations.} Let $\Delta\mathbf u=\mathbf u_2-\mathbf u_1$ be the drift of fluid 2 relative to fluid 1, $\mu_\rho=\rho_1\rho_2/(\rho_1+\rho_2)$ the reduced mass density of the pair, and $\nu$ the collision frequency of the pair defined below. The friction force on fluid 1 is $\mathbf R_{12}=\nu\,\mu_\rho\,\Delta\mathbf u$, and the source terms are
+\begin{align}
+\partial_t(\rho_1\mathbf u_1)&=+\mathbf R_{12}, & \partial_t(\rho_2\mathbf u_2)&=-\mathbf R_{12},\\
+\partial_tE_1&=\mathbf u_1\cdot\mathbf R_{12}+\tfrac{m_2}{m_1+m_2}Q_{\rm fric}+Q_{\rm relax}, &
+\partial_tE_2&=-\mathbf u_2\cdot\mathbf R_{12}+\tfrac{m_1}{m_1+m_2}Q_{\rm fric}-Q_{\rm relax},
+\end{align}
+with the frictional heating and the thermal relaxation
+\begin{equation}
+Q_{\rm fric}=\mathbf R_{12}\cdot\Delta\mathbf u=\nu\,\mu_\rho\,|\Delta\mathbf u|^2\ge0,\qquad
+Q_{\rm relax}=\frac{3\,\nu\,\mu_\rho}{m_1+m_2}\,(T_2-T_1).
+\end{equation}
+The terms $\mathbf u_1\cdot\mathbf R_{12}$ and $-\mathbf u_2\cdot\mathbf R_{12}$ are the work of the friction force on each fluid. The frictional heat is shared in the inverse ratio of the particle masses, so the lighter fluid receives the larger part (a same amount of momentum change will make the lighter particle move faster).
+
+\paragraph{The collision frequency $\nu$.} Textbooks quote a momentum-transfer frequency for each fluid of the pair. The frequency $\nu_{12}$ is the rate at which fluid 1 loses its drift relative to fluid 2, so the friction force on fluid 1 is $\rho_1\nu_{12}\,\Delta\mathbf u$. In the same way, the force on fluid 2 is $-\rho_2\nu_{21}\,\Delta\mathbf u$. The two forces must be equal and opposite (momentum conservation), so $\rho_1\nu_{12}=\rho_2\nu_{21}$. The two frequencies are therefore not independent, and the less dense fluid has the larger one. Instead of choosing one of them, TULIP describes the pair by a single frequency $\nu$, defined by
+\begin{equation}
+\nu\,\mu_\rho=\rho_1\nu_{12}=\rho_2\nu_{21},\qquad\text{equivalently}\qquad \nu=\nu_{12}+\nu_{21}=\nu_{12}\,\frac{\rho_1+\rho_2}{\rho_2}.
+\end{equation}
+This $\nu$ is the rate at which the drift between the two fluids decays: if friction acts alone, the momentum equations above give $\partial_t\Delta\mathbf u=-\nu\,\Delta\mathbf u$. It is also the same whichever fluid is labelled 1. When fluid 1 is a trace in fluid 2 ($\rho_1\ll\rho_2$, for example a few ions in a dense neutral gas), $\nu_{21}\ll\nu_{12}$ and $\nu\to\nu_{12}$. The background barely feels the trace fluid, and the trace fluid is dragged to the background velocity at its own momentum-transfer frequency.
+
+\paragraph{The collision speed.} How often particles collide depends on how fast they meet, which includes both the drift and the thermal motion. The engine computes the effective collision speed \citep{draine1986}
+\begin{equation}
+v_{\rm rel}=\Big[|\Delta\mathbf u|^2+\frac8\pi\Big(\frac{T_1}{m_1}+\frac{T_2}{m_2}\Big)\Big]^{1/2},
+\end{equation}
+the root of the squared drift plus the squared mean relative thermal speed of two Maxwellians, and passes it to the collision law of the pair.
+
+\paragraph{Cross-section laws.} The simplest law of the chemistry file, \texttt{HARD\_SPHERE}, uses a constant cross section $\sigma$:
+\begin{equation}
+\nu_{12}=\sigma\,n_2\,v_{\rm rel}\,\frac{2m_2}{m_1+m_2},\qquad\text{so that}\qquad \nu=\frac{2\,\sigma\,v_{\rm rel}\,(\rho_1+\rho_2)}{m_1+m_2}.
+\end{equation}
+For particles of equal mass $m$ this is the familiar estimate $\nu_{12}=\sigma n_2v_{\rm rel}$, with $\nu=\sigma v_{\rm rel}(\rho_1+\rho_2)/m$. The $\sigma$ of this law is therefore an effective cross section. For hard spheres of radii $a_1$, $a_2$ in Maxwellian fluids with a small drift, the first Chapman--Enskog approximation gives $\nu_{12}=\frac43\,\pi(a_1+a_2)^2\,n_2\,\langle v_{\rm rel}\rangle\,m_2/(m_1+m_2)$ \citep{chapman1970,schunk2009}, with $\langle v_{\rm rel}\rangle$ the mean relative thermal speed. This corresponds to the law with $\sigma=\frac23\pi(a_1+a_2)^2$.
+
+\paragraph{Supplying $\nu$.} With a chemistry file, the blocks \texttt{[collisions]} and \texttt{[collision s1 s2]} (Section~\ref{sec:chem_collisions}) give a law for every pair: Coulomb collisions between ions, polarization (Langevin) and resonant charge-exchange collisions between ions and neutrals, binary diffusion coefficients or hard spheres between neutrals, or an expression of your own. A law gives $\nu_{12}$ in physical units, and TULIP converts it to code units and to the symmetric $\nu$. The ion--neutral laws give the frequency of the ion on the neutral; the frequency of the neutral on the ion follows from $\rho_n\nu_{ni}=\rho_i\nu_{in}$.
+
+Without the file, the problem implements
+\begin{lstlisting}[language=C++]
+Real ProblemCollisionRate(int s1, int s2, Real rho1, Real rho2, Vector3 u1,
+                          Vector3 u2, Real T1, Real T2, Real v_rel,
+                          const ProblemParams& params);
+\end{lstlisting}
+which returns the symmetric $\nu$ in code units ($1/t_0$) for the pair $(s_1,s_2)$, $s_1<s_2$, and 0 for a pair that does not collide. All arguments are in code units.
+
+\paragraph{Conservation} Momentum and total energy are conserved to round-off for any $\nu\ge0$, since $\partial_tE_1+\partial_tE_2=-\Delta\mathbf u\cdot\mathbf R_{12}+Q_{\rm fric}=0$. The frictional heat is never negative, and the relaxation always carries heat from the hotter to the colder fluid. Fluids with zero density do not collide.
+
+\section{Chemical reactions}
+\label{sec:reactions}
+
+\paragraph{What it does.} A reaction turns particles of some fluids into particles of others: an atom is ionized by an electron, an ion captures an electron, two particles swap an electron, an excited atom decays, etc. Reaction $r$ is written as
+\begin{equation}
+\sum_s\nu'_{r,s}\,X_s\;\longrightarrow\;\sum_s\nu''_{r,s}\,X_s,
+\end{equation}
+where $X_s$ is a particle of fluid $s$ and $\nu'_{r,s}$, $\nu''_{r,s}$ are the integer numbers of reactant and product particles (the stoichiometric coefficients). It proceeds at the rate $R_r$, the number of events per unit volume and time.
+
+\paragraph{Electrons.} Electrons are not `true' fluids. A reaction may name them ($\mathrm e^-$), but they are not stored: the electron density follows from the charges of the fluids, $n_e=\sum_sZ_sn_s$, and changes by itself when a reaction changes the charged fluids. If a reaction names electrons, its charge must balance. The thermal energy of the electrons that reactions destroy is handled once for all sources together (Section~\ref{sec:exchange}). The energy given to the electrons that a reaction creates, or taken from the electrons that cause it, is the term $\epsilon_{e,r}$ described below.
+
+\paragraph{Mass.} Fluid $s$ changes its mass density at the rate
+\begin{equation}
+\partial_t\rho_s=m_s\sum_r(\nu''_{r,s}-\nu'_{r,s})\,R_r .
+\end{equation}
+Every reaction must conserve mass, $\sum_s\nu'_{r,s}m_s=\sum_s\nu''_{r,s}m_s$, to a relative $10^{-3}$. Electrons are implicit and massless, so a balanced ionization reaction can be off by the electron mass, at most $m_e/m_{\rm H}\approx5.4\times10^{-4}$ (for hydrogen). The tolerance lets that through but still catches a missing atom or a wrong coefficient.
+
+\paragraph{Momentum and energy.} Each reactant fluid loses, together with the mass it loses, its own momentum and energy per unit mass, $\mathbf u_s$ and $E_s/\rho_s$. The question is who receives them. When only one reactant species or only one product species takes part, conservation alone gives the answer. When two or more reactant species meet two or more product species, it does not, and the reaction must state one of two rules (otherwise the run stops):
+\begin{description}[leftmargin=1.5em]
+    \item[Inherit.] A list of (reactant, product) pairs: the product is made of the particles of that reactant and keeps their momentum and energy per unit mass. A pair requires the reactant and the product to carry the same mass per event, and each species may appear in only one pair. This is the right rule for charge exchange, charge transfer and Penning ionization, where only an electron changes hands and the nuclei keep their velocities and temperatures \citep{pauls1995,meier2012}. Example: in $\mathrm{He^+}+\mathrm H\to\mathrm{He}+\mathrm{H^+}$, the He atom inherits from the He$^+$ ion and the proton from the H atom.
+    \item[Centre of mass.] The products share the total momentum and energy of the reactants in proportion to the mass they receive \citep{draine1986}. They therefore move at the centre-of-mass velocity of the reactants, and energy conservation turns the kinetic energy of the relative motion of the reactants, $\tfrac12\mu|\Delta\mathbf u|^2$ per event for two reactants (with $\mu=m_1m_2/(m_1+m_2)$ their reduced mass and $\Delta\mathbf u$ their relative velocity), into thermal energy of the products. Every product receives the same energy per unit mass. This is a modelling choice: in a two-body collision the products share the energy in the inverse ratio of their masses, as the frictional heat does in Section~\ref{sec:collisions}. Elastic collisions between the products then bring their temperatures together. (A future version may split the heat of the relative motion in the inverse ratio of the product masses for reactions with two products, as the frictional heating does. The difference matters only where the products are collisionally decoupled or the reaction is fast compared with their elastic collisions.)
+\end{description}
+Reactants and products that are not in an inherit pair share by the centre-of-mass rule. A reactant of zero density loses mass but carries no momentum or energy.
+
+\paragraph{Heat of reaction.} $Q_r$ is the energy released per event beyond the energy carried by the particles: positive for an exothermic reaction, negative for an endothermic one. The reaction adds $Q_rR_r$ to the thermal energy of the gas. It goes to the fluids that the reaction names, in proportion to their thermal energy $p_s/(\gamma_s-1)$, or otherwise to the recipients of the channel \code{ReactionHeat} (Section~\ref{sec:routing}).
+
+\paragraph{Energy of the electrons.} A reaction can also give energy to the electrons or take it from them: $\epsilon_{e,r}$ per event. For ionization or excitation by electron impact, $\epsilon_{e,r}$ is negative, because the energy comes from the impacting electron. Where this energy goes depends on the electron model:
+\begin{itemize}[leftmargin=*]
+    \item with evolved electrons, $\epsilon_{e,r}R_r$ is added to the electron thermal energy $e_e$;
+    \item where the charged fluids carry their electrons (\code{EqualTemperature}, or a fluid declared with $1+Z_s$ thermal particles), the electron thermal energy is part of the gas, and $\epsilon_{e,r}R_r$ is given to or taken from the common pool of these electrons (channel \code{ElectronLoss}, Section~\ref{sec:routing});
+    \item only where the model has no electron thermal energy at all (\code{ElectronModel::None} and no fluid that carries its electrons) is $\epsilon_{e,r}$ ignored. The energy of electron-impact processes must then be included in $Q_r$ or in the cooling (Section~\ref{sec:cooling}).
+\end{itemize}
+
+\paragraph{Supplying the reactions.} With a chemistry file, the \texttt{[reaction]} blocks (Section~\ref{sec:chem_reactions}) give every reaction, its rate law and parameters, its heat and electron energy, its transfer rule and its reference. A rate law gives the rate coefficient $k_r(T)$, and the rate is $R_r=k_r\prod_sn_s^{\nu'_{r,s}}$, with $n_e$ for an electron.
+
+Without the file, the problem lists the reactions in \code{ProblemSetupReactions} and gives their rates either one at a time in \code{ProblemReactionRate} or all at once in \code{ProblemReactionRates}. Implement one of the two. The engine evaluates the rates of a cell many times during the stiff integration. \code{ProblemReactionRate} is called once per reaction at each of these evaluations, while \code{ProblemReactionRates} is called once per evaluation and fills the rates of all reactions together. Use the batched form when several rates need the same expensive quantity, such as a power or an exponential of the temperature, or a table lookup: it is then computed once per evaluation instead of once per reaction. If you implement only the batched form, the single form is never called; if you implement only the single form, the default batched form calls it for each reaction. Both receive an \code{ElectronCellState} with the number densities, pressures, temperatures, masses and charges of all fluids and $n_e$, $T_e$, all in code units, and return $R_r$ in events per code volume and code time:
+\begin{lstlisting}[language=C++]
+void ProblemSetupReactions(ReactionNetwork& net, const SpeciesRegistry& reg,
+                           const ProblemParams& p) {
+    // reaction, registry, heat Q, electron energy, inherit (reactant, product)
+    net.add("H+ + e- -> H", reg, 0.0, 0.0);
+    net.add("He+ + H -> He + H+", reg, 0.0, 0.0, {{"He+", "He"}, {"H", "H+"}});
+}
+Real ProblemReactionRate(int r, const ElectronCellState& c, const ProblemParams& p) {
+    const int Hp = 0, H = 1, Hep = 2;                       // species indices
+    if (r == 0) return alpha_B(c.T_e) * c.n_e * c.n[Hp];    // radiative recombination
+    return k_ct * c.n[Hep] * c.n[H];                        // charge transfer
+}
+\end{lstlisting}
+In the batched form, a factor that several rates share is computed once. Here two recombination reactions (\code{"H+ + e- -> H"} and \code{"He+ + e- -> He"}) use the same power of $T_e$:
+\begin{lstlisting}[language=C++]
+void ProblemReactionRates(int n, const ElectronCellState& c, const ProblemParams& p,
+                          Real* rates) {
+    const int Hp = 0, Hep = 2;                              // species indices
+    const Real f = std::pow(c.T_e / T_ref, -0.7);           // computed once
+    rates[0] = a_H  * f * c.n_e * c.n[Hp];                  // H+ + e- -> H
+    rates[1] = a_He * f * c.n_e * c.n[Hep];                 // He+ + e- -> He
+}
+\end{lstlisting}
+In the text of a reaction, the terms are separated by a space, a plus sign and a space, because species names may themselves contain \texttt{+} (\texttt{He++}). A coefficient is an integer followed by a space (\code{"2 H -> H2"}). Electrons are written \code{e-} or \code{e}, photons \code{photon} or \code{hv}; both are accepted. The reactions are numbered from 0 in the order of the calls to \code{add}, which also returns the number. This number is the index \code{r} of \code{ProblemReactionRate} and the position of the rate in \code{rates} of \code{ProblemReactionRates}: in the example above, the recombination is reaction 0 and the charge transfer reaction 1. The text form of \code{add} has an argument for the inherit pairs but none for the centre-of-mass rule. To use that rule, build the reaction with \code{parseReaction} (which takes the same arguments as \code{add}), set its flag \code{centre\_of\_mass}, and pass it to \code{add}:
+\begin{lstlisting}[language=C++]
+Reaction r = parseReaction("A + B -> C + D", reg);
+r.centre_of_mass = true;
+net.add(r);
+\end{lstlisting}
+
+\paragraph{Checks.} At start-up the network is checked: every species exists, every coefficient is positive, every reaction conserves mass and, if it names electrons, charge. A reaction whose reactants carry momentum must have a heavy product to receive it, every inherit pair must carry equal mass, and every reaction that needs a transfer rule must have one.
+
+\section{Photoionization and photoheating}
+\label{sec:photo}
+
+\paragraph{What it does.} Light from a distant source, typically a star, enters the domain through the $x_{\min}$ face and travels along $+x$ through every refinement level. On its way it is absorbed by the fluids. Each absorbed photon can ionize the particle that absorbed it, heat the gas with the energy of the freed photoelectron, cause further (secondary) ionizations through that photoelectron, and push the absorber by radiation pressure. Immersed bodies are opaque and cast shadows.
+
+\paragraph{The spectrum in bins.} Following every photon energy separately is too expensive, so the spectrum is cut into $N$ \emph{bins}, $b=1,\dots,N$. Bin $b$ has one photon energy $E_b$ and an incident photon flux $F_{0,b}$ (photons per unit area and time) at the $x_{\min}$ face. A bin can stand for a single spectral line or for a whole band; in the second case $E_b$ is a representative energy of the band and $F_{0,b}$ the photon flux of the whole band. The problem chooses $N$, and there is no upper limit.
+
+\paragraph{Absorption channels.} A channel $c$ is one way of absorbing a photon. It has an absorbing fluid (the parent), the fluid that the parent turns into (the child), a threshold energy $I_c$, and a cross section $\sigma_{c,b}$ for the photons of every bin. The child of an ionization has the mass of the parent and a higher charge state. A chain of ionization stages, such as $\mathrm{He}\to\mathrm{He^+}\to\mathrm{He^{++}}$, is simply several channels, and one fluid may be the parent of several channels. A channel without a child is a pure absorber: it changes no fluid and turns the absorbed energy above its threshold into heat. The number of channels is limited by the compile-time option \code{MAX\_PHOTO\_CHANNELS} (default 32; Section~\ref{sec:chem_limits}). Below, $n_c$ is the number density of the parent of channel $c$.
+
+\paragraph{Transport.} The opacity of a cell in bin $b$ is the sum over the channels,
+\begin{equation}
+\alpha_b=\sum_cn_c\,\sigma_{c,b},
+\end{equation}
+and a cell of width $\Delta x$ along the ray lets through the fraction $\mathcal T_b=e^{-\alpha_b\Delta x}$ of the photon flux $F_b$ that enters it ($\mathcal T_b=0$ inside an immersed body). The flux leaving a cell enters its downstream neighbour. Where the ray crosses a change of refinement level, the flux is passed on so that the number of photons crossing every face is kept: a coarse flux enters each fine face behind it unchanged, and the flux leaving a coarse cell that is covered by finer cells is the average of the fluxes leaving the last fine layer inside it. As a result, the number of photons that cross any plane $x=$ const equals the incident number minus those absorbed upstream, to round-off, and a structure resolved only on the finest level casts its resolved shadow downstream \citep{abel1999,mellema2006}. The result does not depend on how the domain is divided among processes. Rays do not wrap around, so $x$ must not be periodic (the run stops otherwise); $y$ and $z$ may be.
+
+\paragraph{Absorption.} A cell absorbs exactly $F_b(1-e^{-\alpha_b\Delta x})$ photons per unit area and time in bin $b$, whatever its optical depth, and the absorbed photons are shared among the channels in proportion to their opacity \citep{abel1999,mellema2006,friedrich2012}. The number of photons of bin $b$ absorbed by channel $c$ per unit volume and time is
+\begin{equation}
+\dot N_{b,c}=F_b\,n_c\sigma_{c,b}\;g(\alpha_b\Delta x),\qquad g(x)=\frac{1-e^{-x}}{x},
+\end{equation}
+so that $\sum_c\dot N_{b,c}\,\Delta x=F_b(1-e^{-\alpha_b\Delta x})$. In an optically thin cell $g\to1$ and $\dot N_{b,c}=F_bn_c\sigma_{c,b}$, the familiar photoionization rate.
+
+\paragraph{Photoelectrons.} An ionization by a photon of bin $b$ in channel $c$ frees a photoelectron with the energy $E_0=E_b-I_c$. In a mostly neutral gas, the photoelectron does not simply heat the gas: it can also ionize or excite other atoms before it slows down. TULIP describes this with two numbers. A fraction $\eta$ of $E_0$ heats the gas, and the photoelectron causes $Y_{c'}$ secondary ionizations in every channel $c'$ \citep{shull1985}. Both may depend on $E_0$ and on the electron fraction of the gas; the problem supplies them (below), and the defaults are $\eta=1$ and no secondary ionizations. The photon energy is spent as
+\begin{equation}
+E_b=I_c+\eta E_0+\sum_{c'}Y_{c'}I_{c'}+E_{\rm rad},\qquad E_{\rm rad}\ge0,
+\end{equation}
+where $E_{\rm rad}$ is the part that the photoelectron loses to excitations that radiate and leave the gas. By default, secondary yields that would need more energy than $(1-\eta)E_0$ (that is, $E_{\rm rad}<0$) are reduced to fit, and the reductions are counted and reported. The secondary ionizations of a channel are also scaled by $n_{c'}/(n_{c'}+f\,n_{\rm heavy})$, with $n_{\rm heavy}=\sum_sn_s$ and $f=10^{-6}$ by default, so that they fade out smoothly when their absorber is used up. A value of $\eta$ outside $[0,1]$ is an error in the problem and stops the run.
+
+\paragraph{Effect on the fluids.} Per unit volume and time, channel $c$ converts
+\begin{equation}
+\dot N_c=\sum_b\Big(\dot N_{b,c}+\sum_{c'}\dot N_{b,c'}\,Y_c(E_{0,b,c'})\Big)
+\end{equation}
+parent particles into child particles: the primary ionizations plus the secondary ones. Each converted particle takes the momentum and energy per particle of the parent fluid into the child fluid, so mass, momentum and energy are conserved. The heat $\sum_{b,c}\dot N_{b,c}\,\eta\,E_{0,b,c}$ goes to the recipients of the channel \code{PhotoHeating} (Section~\ref{sec:routing}): the electrons if they are evolved, all fluids otherwise. With radiation pressure on, the absorber of channel $c$ also receives the photon momentum $\sum_b\dot N_{b,c}E_b/c_{\rm light}$ along $+x$ and the corresponding work. A fluid whose density is below $10^{-100}$ of the density of the cell neither absorbs nor is converted; this avoids overflow in the Jacobian of CVODE.
+
+\paragraph{Coupling to the time step.} At the start of each stiff half step of a level, the transport is solved on the whole hierarchy from the current densities; coarser levels that are part-way through their own step are interpolated linearly in time. The flux $F_b$ entering every cell is then held fixed during the half step. CVODE integrates the photochemistry of each cell with this incoming flux and with the opacity of the cell itself, which changes as the cell is ionized. Recombination radiation is not transported. Because the incoming flux is frozen, a fast ionization front is followed to first order in the time step: in a planar front test the photon budget closes to 1.5--2\% at the default time step and improves with smaller steps. The photon budget (photons entering, leaving, absorbed by the gas and by bodies) is printed with every plotfile.
+
+\paragraph{Supplying the radiation.} With a chemistry file, the blocks \texttt{[spectrum]} and \texttt{[bin]} define the bins, \texttt{[photoionization]} the channels with their thresholds and cross sections, and \texttt{[photoelectrons]} the heating efficiency and the secondary ionizations (Sections~\ref{sec:chem_spectrum}--\ref{sec:chem_photoelectrons}). Without them, \code{ProblemSetupPhotoionization} fills a \code{PhotoChemistry} object, in code units:
+\begin{lstlisting}[language=C++]
+void ProblemSetupPhotoionization(PhotoChemistry& chem, const ProblemParams& p) {
+    const CodeUnits u(1.0e9, 1.0e-12, 1.0e6, PhysicalConstants::m_p_cgs);
+    // the energy E_b and the photon flux F_0,b of each bin
+    chem.setSpectrum({u.energyEV(20.0), u.energyEV(40.0)},
+                     {u.photonFlux(1.0e12), u.photonFlux(5.0e11)});
+    const Real I_H = u.energyEV(13.6);
+    auto sigma_H = chem.sigmaTable(
+        [&](Real E) { return u.crossSection(6.3e-18 * std::pow(I_H / E, 3.0)); });
+    // parent, child, threshold I_c, cross sections sigma_c,b
+    chem.addChannel("H", "H+", I_H, sigma_H);
+    // a further charge state:
+    // chem.addChannel("He+", "He++", u.energyEV(54.4), sigma_HeII);
+    // a pure absorber (heat only):
+    // chem.addAbsorber("H2", u.energyEV(4.5), sigma_H2);
+}
+\end{lstlisting}
+\code{sigmaTable} evaluates a function of the photon energy at every bin. \code{PhotoChemistry} has a few further options:
+\begin{itemize}[leftmargin=*]
+    \item \code{enableRadiationPressure(true)} switches on the radiation pressure, which is off by default. It needs the speed of light in code units, \code{setSpeedOfLight(u.speedOfLight())}; without it, the run stops;
+    \item \code{setEnforceEnergyBudget(false)} switches off the reduction of the secondary yields;
+    \item \code{setSecondaryFloor(f)} sets the factor $f$ above.
+\end{itemize}
+The hook \code{ProblemPhotoelectronOutcome(query, cell, outcome, params)} returns $\eta$ and $Y_{c'}$ for one ionization event; the query gives the channel, the bin, $E_b$ and $E_0$, and the cell gives the densities. The device hook \code{ProblemPhotoInflowFlux(bin, y, z, time, F0, params)} shapes the incident flux on the $x_{\min}$ face in space and time; its default returns $F_{0,b}$ everywhere.
+
+\paragraph{Checks.} At start-up the run stops if a species does not exist; a parent and its child differ in mass or the child does not have a higher charge state; a threshold or a cross section is negative; a cross section is not given for every bin, or is non-zero in a bin below the threshold; there is no channel, or more channels than \code{MAX\_PHOTO\_CHANNELS}; or the radiation pressure is on without the speed of light.
+
+\section{Optically thin radiative cooling}
+\label{sec:cooling}
+
+\paragraph{What it does.} A hot gas radiates. If the radiation escapes from the domain without being absorbed again (the gas is optically thin to it), the gas simply loses energy, at a volumetric rate $\Lambda\ge0$ (energy per unit volume and time). Typical contributions are the collisional excitation of lines such as Ly$\alpha$, recombination radiation and bremsstrahlung. They are all proportional to the product of two densities, usually $n_e$ and the density of an ion or an atom.
+
+\paragraph{Equation.} The cooling engine removes $\Lambda$ from the thermal energy of the recipients of the channel \code{RadiativeCooling} (Section~\ref{sec:routing}). With evolved electrons, the electrons lose it, because the radiating transitions are excited by electrons; the fluids then cool through their heat exchange with the electrons (Section~\ref{sec:exchange}). Without evolved electrons, every fluid loses the same fraction of its thermal energy. The total loss is exactly $\Lambda$, and a cell without thermal energy does not cool. Cooling is integrated by CVODE, so cooling times far shorter than the time step are no problem.
+
+\paragraph{Supplying $\Lambda$.} With a chemistry file, the \texttt{[cooling]} blocks (Section~\ref{sec:chem_cooling}) give the terms, each a rate law multiplied by densities. Without it, the problem implements
+\begin{lstlisting}[language=C++]
+Real ProblemRadiativeCooling(const Real* species_rho, const Real* species_T,
+                             Real T_mix, Real T_e, const ProblemParams& params);
+\end{lstlisting}
+which receives the mass densities and temperatures of all fluids, the mixture temperature $T_{\rm mix}=\sum_sp_s/\sum_sd_sn_s$, and the electron temperature (0 without an electron model), and returns $\Lambda\ge0$ in code units ($P_0/t_0$).
+
+The energy of electron-impact ionizations and excitations that are reactions of the network belongs to those reactions (Section~\ref{sec:reactions}). It must not be counted a second time in $\Lambda$.
+
+\section{Electrons: heat exchange and destroyed electrons}
+\label{sec:exchange}
+
+\paragraph{Heat exchange.} With evolved electrons (Section~\ref{sec:electrons}), the electrons and every fluid $s$ exchange heat through collisions at the rate
+\begin{equation}
+Q_{es}=C_{es}\,(T_e-T_s),\qquad \partial_te_e=-\sum_sQ_{es},\qquad \partial_tE_s=+Q_{es},
+\end{equation}
+with a coefficient $C_{es}\ge0$ (energy per unit volume, time and temperature). For electron collisions with a fluid of particle mass $m_s$, $C_{es}=3n_e\nu_{es}\,m_e/(m_e+m_s)$, where $\nu_{es}$ is the momentum-transfer frequency of the electrons on that fluid \citep{braginskii1965,schunk2009}: Coulomb collisions for an ion, elastic electron--atom collisions for a neutral. The exchange conserves energy exactly and always carries heat from the hotter to the colder component, so $T_e$ and $T_s$ relax monotonically towards each other.
+
+With a chemistry file, $\nu_{es}$ of every fluid comes from the blocks \texttt{[electron\_collisions]} and \texttt{[electron\_collision]} (Section~\ref{sec:chem_electron_collisions}). Without it, the problem implements \code{ProblemElectronExchangeRate(s, cell, params)}, which returns $C_{es}$ in code units; its default is 0. A problem with evolved electrons normally needs one of the two. Without any exchange, the fluids never feel the heating and cooling that the electrons receive.
+
+\paragraph{Destroyed electrons.} When the stiff sources together reduce the electron density ($\partial_tn_e<0$, for example by recombination), the destroyed electrons take away the mean thermal energy of the electron fluid, $|\partial_tn_e|\,e_e/n_e$. This energy is given to the recipients of the channel \code{ElectronLoss} (Section~\ref{sec:routing}). By default these are the remaining electrons, so the energy stays in the electron gas; the kinetic energy that recombining electrons radiate away must then be part of the cooling $\Lambda$. When electrons are created, the source that creates them adds their energy: photoelectrons through the photoheating, electrons from impact ionization through $\epsilon_{e,r}$.
+
+With \code{ElectronModel::EqualTemperature} there is no electron fluid. When a particle changes fluid (ionization, recombination, charge exchange), the thermal energy of its electrons is balanced through the channel \code{ElectronLoss}, whose recipients are then the fluids.
+
+\section{Energy routing}
+\label{sec:routing}
+
+\paragraph{Channels.} When a stiff source releases or removes heat, the source does not decide by itself who gets it. It passes the energy through one of four channels, and the routing decides which components of the cell receive it. The components are the fluids and, if they are evolved, the electrons. Table~\ref{tab:routing} gives the defaults.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{The energy channels and their default recipients.}
+\label{tab:routing}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{0.28\textwidth}>{\raggedright\arraybackslash}p{0.18\textwidth}L@{}}
+\toprule
+Channel & Energy & With evolved electrons & Otherwise \\
+\midrule
+\code{PhotoHeating} & $\eta E_0$ of the photoelectrons & the electrons & all fluids, gain rule \\
+\code{RadiativeCooling} & $-\Lambda$ & the electrons & all fluids, debit rule \\
+\code{ReactionHeat} & $Q_rR_r$ of the reactions & all fluids (not the electrons), gain or debit rule & all fluids, gain or debit rule \\
+\code{ElectronLoss} & thermal energy of destroyed electrons & the electrons & all fluids, gain or debit rule \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Gain and debit rules.} Where a rate is shared among several components, its sign selects the weights. The \emph{gain rule} shares a positive rate in proportion to the heat capacities, $C_s=d_sn_s/(\gamma_s-1)$ and $C_e=n_e/(\gamma_e-1)$, so that every component warms by the same $\Delta T$. The \emph{debit rule} shares a negative rate in proportion to the thermal energies, $p_s/(\gamma_s-1)$ and $e_e$, so that every component loses the same fraction of its thermal energy; no component can be driven negative unless the whole cell is. When all components have the same temperature, the two rules give the same weights. The rules know nothing about which particles took part in the process. They are exact where collisions keep the components at one temperature, and an approximation where they do not.
+
+\paragraph{Choosing the recipients.} Three settings change the defaults, in this order of precedence:
+\begin{enumerate}[leftmargin=*]
+    \item the hook \code{ProblemEnergyRouting(channel, cell, routing, params)}, for the channels where it returns true. It fills non-negative weights \code{routing.w[s]} for the fluids and \code{routing.w\_e} for the electrons, which TULIP normalizes;
+    \item the heat-capacity mode, which applies the heat-capacity weights to every channel and every component, the electrons included, so that every heating and cooling changes all temperatures by the same amount. It is chosen with \key{tulip.energy\_routing = heat\_capacity} in the deck, or with \code{config.energy\_routing =} \code{EnergyRoutingMode::HeatCapacity} in \code{ProblemSetupPhysics};
+    \item the defaults of Table~\ref{tab:routing}.
+\end{enumerate}
+In addition, a reaction of the chemistry file can name its own recipients of $Q_r$ (\texttt{heat\_to}, Section~\ref{sec:chem_reactions}). If no recipient has a positive weight (cooling a gas without pressure, for instance), the rate is not applied.
+
+\section{Gravity, body forces and rotating frames}
+\label{sec:gravity}
+
+\paragraph{Equations.} An acceleration $\mathbf g_s$ acting on fluid $s$ adds
+\begin{equation}
+\partial_t(\rho_s\mathbf u_s)=\rho_s\mathbf g_s,\qquad \partial_tE_s=\rho_s\mathbf u_s\cdot\mathbf g_s
+\end{equation}
+at every Runge--Kutta stage.
+
+\paragraph{Uniform gravity.} The deck key \key{tulip.gravity = gx gy gz} gives one acceleration, in code units, to every fluid in every cell.
+
+\paragraph{Body forces.} The device hook \code{ProblemBodyForce(x, y, z, t, s, g, params)} returns an acceleration that may depend on the position, the time and the fluid: the gravity of a point mass, or the centrifugal and tidal accelerations of a rotating frame. It is switched on with \code{config.has\_body\_force}. A force that depends on the velocity, such as the Coriolis force, cannot go there.
+
+\paragraph{Rotating frame.} The core source \code{CoriolisSource} adds the Coriolis force $\mathbf S_{m,s}=-2\rho_s\,\boldsymbol\Omega\times\mathbf u_s$ to every fluid, explicitly, for any angular velocity $\boldsymbol\Omega$ in code units ($1/t_0$). The force is perpendicular to the velocity and does no work. A problem registers it in \code{ProblemSetupSources}:
+\begin{lstlisting}[language=C++]
+sm.addSource(std::make_shared<Tulip::CoriolisSource>(Vector3{0.0, 0.0, Omega}));
+\end{lstlisting}
+For a frame that starts from rest, \code{CoriolisSource(omega, t\_on, t\_ramp)} switches the force on at \code{t\_on} and ramps it up over \code{t\_ramp} with a smooth-step weight on $\boldsymbol\Omega$. The centrifugal and tidal accelerations belong in \code{ProblemBodyForce}. With the pressure split, the Coriolis force is treated as a species force, like gravity (Section~\ref{sec:fs_sources}).
+
+\paragraph{Hydrostatic equilibrium.} The scheme is not well balanced: a hydrostatic atmosphere is in equilibrium only to the truncation error of the scheme, and the residual velocities decrease as the resolution increases. Resolving the pressure scale height with several cells keeps them small.
+
+\section{Absorbing layers}
+\label{sec:absorbing}
+
+\paragraph{What it does.} Waves that reach an open boundary are partly reflected back into the domain. An absorbing (sponge) layer damps them before they get there \citep{israeli1981,colonius2004}. Over a band of thickness $L$ along a boundary, the solution is gently pulled towards a target state $\mathbf U_{\rm ref}$.
+
+\paragraph{Equation.} At a distance $d<L$ from the boundary,
+\begin{equation}
+\mathbf S=-\frac{1-e^{-\nu(d)\Delta t}}{\Delta t}\,(\mathbf U-\mathbf U_{\rm ref}),\qquad\nu(d)=\nu_{\max}\Big(1-\frac dL\Big)^p .
+\end{equation}
+Over one step this is the exact relaxation $\mathbf U-\mathbf U_{\rm ref}\to(\mathbf U-\mathbf U_{\rm ref})\,e^{-\nu\Delta t}$, so the layer is stable for any $\nu_{\max}$ and any time step and does not limit the time step. The damping rate rises from 0 at the inner edge of the layer to $\nu_{\max}$ at the boundary. With $p=2$ it rises smoothly (its value and its slope are zero at the inner edge), which keeps the edge of the layer itself from reflecting. Where several layers overlap, in a corner, the strongest damping applies. A state equal to the target is not changed, so an inflow equal to the target crosses the layer undisturbed.
+
+\paragraph{Which faces.} The layer acts on the faces whose boundary type is \code{absorbing} (Section~\ref{sec:boundaries}) and on the faces switched on in the deck section \code{[absorbing]} with \key{absorbing.xlo}, \key{absorbing.xhi}, \key{absorbing.ylo}, \key{absorbing.yhi}, \key{absorbing.zlo} or \key{absorbing.zhi}. The keys \key{absorbing.enable} and \code{config.has\_absorbing\_boundary} switch the source on, but without an absorbing face nothing is damped.
+
+\paragraph{Parameters.} In the deck section \code{[absorbing]}: \key{absorbing.thickness} sets $L$ (code length, default 3), and \key{thickness\_x}, \key{thickness\_y}, \key{thickness\_z} override it per direction when positive; \key{absorbing.damping\_rate} (or its alias \key{absorbing.nu}) sets $\nu_{\max}$ (per code time, default 5); \key{absorbing.ramp\_order} sets $p$ (default 2).
+
+\paragraph{Target.} The device hook \code{ProblemAbsorbingTarget(x, y, z, t, s, prim, mag, params)} sets the target primitive state of fluid $s$ and returns true, or returns false for a fluid that should leave freely. Its default is the initial state (\code{ProblemInitCell}). The evolved field $\mathbf B_1$ and the cleaning field $\psi$ relax towards the \code{mag} returned for the first absorbed fluid. This relaxation is not divergence-free inside the layer, and the divergence cleaning removes the error as it does elsewhere. With evolved electrons, the electron entropy relaxes towards the value set by the target densities of the charged fluids and the electron temperature of the initial condition (\code{ProblemInitElectronTemperature}); if a charged fluid is not absorbed, the electrons are not relaxed either. The layer is not conservative and belongs in the boundary region only.
+
+\section{Immersed bodies}
+\label{sec:bodies}
+
+\paragraph{What it is.} An immersed body is a region of the grid whose state is prescribed rather than computed \citep{mittal2005}, much like the internal boundaries of PLUTO \citep{mignone2007pluto}. Examples are a planet with its atmosphere at the base, an obstacle in a flow, or a source of gas.
+
+\paragraph{The hook.} The device hook \code{ProblemObstacle(x, y, z, t, s, obs, params)} decides for every cell centre whether it lies inside the body. If it does, the hook returns true and sets the primitive state \code{obs.prim} of fluid \code{s} and the magnetic state \code{obs.mag} of the body. The solver uses only the return value and these states; the fields \code{obs.is\_inside} and \code{obs.normal} of the structure are not read. With evolved electrons, \code{obs.has\_T\_e} and \code{obs.T\_e} set the electron temperature inside the body; by default the electrons take the temperature of the charged fluids of the body state. The shape may change with time, but it must not depend on \code{s}: the cell mask, the field and the electrons use the call for $s=0$, while the state itself may differ from fluid to fluid.
+
+\paragraph{How the body acts.} The body is active when \code{config.has\_obstacle} is set, unless the deck removes it with \key{tulip.internal\_bc\_type = none}. Cells inside the body hold the prescribed state. Their flux divergence and sources are not applied, and they are left out of the time-step limit, the stiff integration and the positivity repair. The Riemann problems at the faces between the body and the gas supply the fluxes into the gas: a body whose state is at rest acts as a wall, and a body that holds a dense atmosphere acts as a source of gas. For the radiation the body is opaque. The surface is represented to within one cell, as a staircase; refining the cells near the surface with \code{ProblemTagCell} resolves it better.

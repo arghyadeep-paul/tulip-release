@@ -1,0 +1,831 @@
+\chapter{The TULIP Chemistry File}
+\label{ch:chemistry_file}
+
+Most of the physics of Chapter~\ref{ch:physics} needs numbers from the literature: the masses and charges of the species, the rate coefficients of the reactions, the spectrum of the star, the cross sections of the absorbers, the cooling functions and the collision frequencies. A \emph{chemistry file} collects all of them in one plain-text file, each with the reference it comes from (for proper bookkeeping). TULIP reads the file when the run starts, checks it, converts it to code units, and uses it in place of the C++ hooks that would otherwise hold the same data. This has three advantages:
+\begin{itemize}[leftmargin=*]
+    \item the microphysics of a run can be read, and checked against its sources, in one place and without reading C++;
+    \item a rate can be changed without recompiling;
+    \item a network written once (hydrogen and helium, say) serves every problem with the same chemistry.
+\end{itemize}
+The file holds only microphysics. The geometry, the initial and boundary conditions, gravity, the frame of reference, the code units and the numerical choices stay in the problem, in its C++ files and its deck. A problem does not need a chemistry file: a problem without microphysics has none, and a problem may keep some or all of its microphysics in C++ hooks (Section~\ref{sec:chem_switches}).
+
+The chapter starts with a complete example. It then gives the general rules of the file, describes every block, explains how the file is connected to a problem, and ends with the networks distributed with TULIP. Chapter~\ref{ch:chemistry_networks} reproduces every distributed file in full.
+
+\paragraph{Citing.} A publication that uses one of the distributed chemistry files should cite the papers the file is built on (Section~\ref{sec:citing}, Table~\ref{tab:cite_chemistry}). Every block of a file names its source in its key \texttt{ref}.
+
+\section{A first example}
+\label{sec:chem_example}
+
+The template problem (\file{Problems/template\_problem}) comes with a small chemistry file, \file{example.chem}. It describes a partly ionized hydrogen gas made of two fluids, protons (H$^+$) and hydrogen atoms (H), lit by a star. This section goes through it block by block. A block starts with a header in square brackets, and everything after a \texttt{\#} is a comment.
+
+\paragraph{The header block.} Every file has one \texttt{[network]} block. It states the version of the format (\texttt{format = 2}, the only version TULIP reads) and says what the file is:
+\begin{lstlisting}[language=deck]
+[network]
+format = 2
+title  = hydrogen, two fluids (H+, H): template example
+source = the references of the blocks
+\end{lstlisting}
+
+\paragraph{Constants.} A \texttt{[constants]} block gives names to numbers that the file uses more than once. Here the ionization energy of hydrogen is derived from the ionization limit in cm$^{-1}$, and the block carries the references of both numbers:
+\begin{lstlisting}[language=deck]
+[constants]
+ref = NIST ASD (Kramida et al. 2024): H I ionization limit; CODATA 2018 (Tiesinga et al. 2021): 1 eV = 8065.543937 cm^-1
+I_H = 109678.77174/8065.543937
+\end{lstlisting}
+Energies in a chemistry file are in eV, so \texttt{I\_H} is 13.598\,eV. A reaction and the photoionization below both use it.
+
+\paragraph{Species.} Each \texttt{[species]} block declares one fluid. The order of the blocks is the order of the fluids in the code: here H$^+$ is fluid~0 and H is fluid~1, and the initial and boundary conditions of the problem (\file{icbc.cpp}) must use the same numbering.
+\begin{lstlisting}[language=deck]
+[species H+]
+mass    = 1.008
+charge  = 1
+gamma   = 5/3
+element = H
+thermal = 2
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight of H; the electron mass is neglected
+
+[species H]
+mass           = 1.008
+charge         = 0
+gamma          = 5/3
+element        = H
+polarizability = 4.5*a0^3
+ref            = CIAAW 2021 (Prohaska et al. 2022); polarizability exact (Landau & Lifshitz 1977)
+\end{lstlisting}
+The mass is in atomic mass units, \texttt{charge} is the charge state and \texttt{gamma} the adiabatic index. \texttt{element} names the nucleus, which TULIP uses to check that every reaction conserves the elements. The template runs without an electron model, so the H$^+$ fluid carries the pressure of its own electrons: \texttt{thermal = 2} says that every proton comes with one electron at the same temperature, and the pressure of the fluid is $2n_{\rm H^+}k_BT$. The polarizability of the H atom, written with the predefined Bohr radius \texttt{a0}, is needed by one of the collision laws (Section~\ref{sec:chem_collisions}).
+
+\paragraph{Reactions.} Two reactions turn H into H$^+$ and back: ionization by electron impact and radiative recombination.
+\begin{lstlisting}[language=deck]
+[reaction coll_ionization]
+equation        = H + e- => H+ + e- + e-
+rate            = KOOIJ_CEN 5.85e-11 0.5 157809.1 1
+electron_energy = -I_H
+ref             = Cen (1992), Table 1
+
+[reaction recombination]
+equation = H+ + e- => H
+rate     = POWER 2.59e-13 -0.7 1e4
+ref      = Storey & Hummer (1995); Osterbrock & Ferland (2006): case B
+\end{lstlisting}
+The \texttt{equation} lists the reactants and the products, and \texttt{e-} is an electron. The \texttt{rate} names a rate law and gives its parameters. A rate law gives the \emph{rate coefficient} $k(T)$, and the number of events per cm$^3$ and per second is $k$ times the number densities of the reactants. For the recombination, the law \texttt{POWER}~$a$~$b$~$T_0$ is $k=a\,(T/T_0)^b$, so that
+\begin{equation*}
+R_{\rm rec}=2.59\times10^{-13}\Big(\frac{T}{10^4\,\mathrm K}\Big)^{-0.7}\,n_e\,n_{\rm H^+}\quad\mathrm{cm^{-3}\,s^{-1}}.
+\end{equation*}
+For the ionization, \texttt{KOOIJ\_CEN} gives $k=5.85\times10^{-11}\,T^{1/2}\,e^{-157809.1/T}\,[1+(T/10^5\,\mathrm K)^{1/2}]^{-1}$ (Section~\ref{sec:chem_laws} lists every law). Both reactions have an electron among their reactants, so their coefficients are evaluated at the electron temperature; without an electron model, as here, that is the temperature of the gas. Every ionization takes the ionization energy from the electron that causes it: \texttt{electron\_energy = -I\_H}.
+
+\paragraph{Starlight.} The light of the star is described by spectral bins, here two, each with a single photon energy:
+\begin{lstlisting}[language=deck]
+[bin b20]
+energy = 20.0
+flux   = problem.flux_20eV_cgs*20.0*eV
+ref    = example: photon flux from the deck (key flux_20eV_cgs); replace by the spectrum of your star
+
+[bin b40]
+energy = 40.0
+flux   = problem.flux_40eV_cgs*40.0*eV
+ref    = example: photon flux from the deck (key flux_40eV_cgs); replace by the spectrum of your star
+\end{lstlisting}
+The \texttt{flux} of a bin is an energy flux, in erg\,cm$^{-2}$\,s$^{-1}$. In this example it is computed from a photon flux that the deck gives in its \texttt{[problem]} section: \texttt{problem.flux\_20eV\_cgs} stands for the value of that key, and \texttt{eV} is one electron volt in erg, a predefined constant.
+
+The photons are absorbed by H atoms, which become protons:
+\begin{lstlisting}[language=deck]
+[photoionization H]
+product       = H+
+cross_section = VERNER 13.60 4.298e-1 5.475e4 3.288e1 2.963 0 0 0
+threshold     = I_H
+ref           = Verner et al. (1996), Table 1
+
+[photoelectrons]
+model = none
+ref   = example: the simplest photoelectron model (all excess energy is heat)
+\end{lstlisting}
+The cross section is the fit of \citet{verner1996} with the parameters of their table for H. A 20\,eV photon ionizes an H atom and leaves the freed electron with $20-13.6=6.4$\,eV. With \texttt{model = none} this energy simply heats the gas.
+
+\paragraph{Cooling.} Two terms remove energy from the gas by radiation: recombination radiation, and Lyman-$\alpha$ photons from atoms excited by electron impact.
+\begin{lstlisting}[language=deck]
+[cooling rec_H+]
+rate      = POWER 8.70e-27 0.5 1
+times     = POWER 1 -0.2 1e3
+densities = e- * H+
+ref       = Black (1981): recombination cooling of H
+
+[cooling exc_H]
+rate      = KOOIJ_CEN 7.5e-19 0 118348 1
+densities = e- * H
+ref       = Black (1981); Cen (1992), Table 1: collisional excitation of H
+\end{lstlisting}
+A cooling term is a rate law multiplied by densities, in erg\,cm$^{-3}$\,s$^{-1}$. The key \texttt{times} multiplies the law by a second law, so the first term reads $\Lambda=8.70\times10^{-27}\,T^{1/2}\,(T/10^3\,\mathrm K)^{-0.2}\,n_e\,n_{\rm H^+}$.
+
+\paragraph{Collisions.} Finally, protons and hydrogen atoms exchange momentum and heat by collisions. For this pair the dominant process is resonant charge exchange, with the law \texttt{RESONANT}~$a$~$b$, a collision frequency $\nu=a\,n_{\rm H}\,T_r^{1/2}(1-b\log_{10}T_r)^2$:
+\begin{lstlisting}[language=deck]
+[collision H+ H]
+rate = RESONANT 2.65e-10 0.083
+ref  = Schunk & Nagy (2009), Table 4.5
+\end{lstlisting}
+
+\paragraph{Connecting the file to the problem.} Three things are needed:
+\begin{enumerate}[leftmargin=*]
+    \item the deck names the file in its \texttt{[chemistry]} section. Paths are relative to the directory where the run starts.
+\begin{lstlisting}[language=deck]
+[chemistry]
+file  = example.chem          # the key tulip.chemistry_file
+table = example_rates.txt     # optional: a table of the rates, written at start-up
+\end{lstlisting}
+    \item \code{ProblemSetupPhysics} switches on the physics that the file describes (here reactions, photoionization, cooling and collisions) and registers no species of its own, since they come from the file (Section~\ref{sec:chem_switches});
+    \item \code{ProblemCodeUnits} gives the code units of the problem, so that TULIP can convert the file, which is written in physical units (Section~\ref{sec:chem_units_hook}).
+\end{enumerate}
+The comment at the top of the template's \file{physics.cpp} lists the four edits that switch the template from its C++ hooks to this file. At start-up TULIP prints the network it has read: the species, every reaction with its law, its temperature and its reference, the bins, the absorbers, the cooling terms and the collision laws. If anything is wrong, the run stops with the name of the file, the line and the reason. \code{tulip --check tulip.params} does all of this without creating a grid (Section~\ref{sec:chem_checks}).
+
+\section{General rules}
+\label{sec:chem_rules}
+
+\paragraph{Blocks.} A chemistry file is a sequence of blocks. A block starts with its header on a line of its own, \texttt{[type]} or \texttt{[type name]}, and ends where the next header starts. One block describes one thing: a species, a reaction, a cooling term, a collision pair, a table (Table~\ref{tab:chem_blocks}). The blocks may come in any order, because TULIP reads the constants, the tables and the species before the blocks that use them. Only two orders matter: the order of the \texttt{[species]} blocks is the order of the fluids in the code, and the order of the \texttt{[bin]} blocks is the order of the spectral bins.
+
+\paragraph{Lines.} Inside a block, every line is \texttt{key = value}, where the value is everything after the first \texttt{=}. The only lines without \texttt{=} are the rows of a \texttt{[table]}. A \texttt{\#} starts a comment that runs to the end of the line, except inside double quotes. A line that ends with a backslash, \verb|\|, continues on the next line. Each key may be given once per block; the only exception is \texttt{times}, which may be repeated.
+
+\paragraph{Names and case.} Block types and keys are not case-sensitive (\texttt{[Species H]} and \texttt{Mass} are fine). The names of species, constants, reactions and tables are case-sensitive. A constant name starts with a letter or \texttt{\_} and contains only letters, digits and \texttt{\_}; it must not repeat a predefined constant or a function name (\texttt{sqrt}, \texttt{exp}, \ldots). A species name is a single word and may contain signs such as \texttt{+} and \texttt{-} (\texttt{H+}, \texttt{He++}, \texttt{He3S}). The names \texttt{e-}, \texttt{e}, \texttt{hv} and \texttt{photon} are reserved for electrons and photons. Avoid parentheses, \texttt{*} and \texttt{=} in species names, since they have a meaning in the values that name species (\texttt{densities}, \texttt{inherit}).
+
+\paragraph{Numbers and expressions.} A value made of several numbers, such as the parameters of a law or the values of a table row, separates them by spaces or commas: \texttt{POWER 2.6e-11 -0.5 1} and \texttt{POWER 2.6e-11, -0.5, 1} are the same. Wherever a number is expected, an expression may be written instead: \texttt{-(I\_He - I\_H)}, \texttt{1.27e-21/(13.6*eV)}, \texttt{2*2.753e-14}. An expression that contains spaces must be put in parentheses, \texttt{(10\^{}28.86 - 10\^{}28.24)}, so that it stays one item. Expressions are evaluated once, when the file is read, by the expression parser of AMReX \citep{zhang2019amrex}. They may use
+\begin{itemize}[leftmargin=*]
+    \item the constants of the \texttt{[constants]} blocks;
+    \item the predefined constants of Table~\ref{tab:chem_predefined};
+    \item the keys of the \texttt{[problem]} section of the deck, written \texttt{problem.}\textit{key}. For example, \texttt{distance = problem.orbit\_au*au} lets the deck set the orbit of the planet, so that one number serves both the problem and the flux of its star. The key must be in the deck or have a declared default;
+    \item the usual functions: \texttt{sqrt}, \texttt{exp}, \texttt{log}, \texttt{log10}, \texttt{pow}, \texttt{abs}, \texttt{min}, \texttt{max}, \texttt{floor}, \texttt{ceil}, \texttt{fmod}, the trigonometric and hyperbolic functions, \texttt{erf}, \texttt{heaviside}, \texttt{if(}\textit{condition}\texttt{, }\textit{a}\texttt{, }\textit{b}\texttt{)}, \texttt{and}, \texttt{or}, and a few more (\texttt{fabs}, the Bessel function \texttt{jn}, the complete elliptic integrals \texttt{comp\_ellint\_1} and \texttt{comp\_ellint\_2}).
+\end{itemize}
+An unknown name stops the run. A good habit is to write a number derived from published values as the expression that derives it, rather than as its result, so that a reader can follow it back to the source.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Predefined constants of a chemistry file, in CGS units: CODATA 2018 \citep{tiesinga2021}, the astronomical unit of IAU 2012 and the nominal radii of IAU 2015 \citep{prsa2016}.}
+\label{tab:chem_predefined}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Name & Quantity & Value & Unit \\
+\midrule
+\texttt{pi} & $\pi$ & 3.14159\ldots & -- \\
+\texttt{k\_B} & Boltzmann constant & $1.380649\times10^{-16}$ & erg\,K$^{-1}$ \\
+\texttt{eV} & electron volt & $1.602176634\times10^{-12}$ & erg \\
+\texttt{m\_u} & atomic mass unit & $1.66053906660\times10^{-24}$ & g \\
+\texttt{m\_p} & proton mass & $1.67262192369\times10^{-24}$ & g \\
+\texttt{m\_e} & electron mass & $9.1093837015\times10^{-28}$ & g \\
+\texttt{q\_e} & elementary charge & $4.80320471\times10^{-10}$ & esu \\
+\texttt{c} & speed of light & $2.99792458\times10^{10}$ & cm\,s$^{-1}$ \\
+\texttt{h} & Planck constant & $6.62607015\times10^{-27}$ & erg\,s \\
+\texttt{a0} & Bohr radius & $5.29177210903\times10^{-9}$ & cm \\
+\texttt{alpha} & fine-structure constant & $7.2973525693\times10^{-3}$ & -- \\
+\texttt{Ry} & Rydberg energy $R_\infty hc$ & 13.605693122994 & eV \\
+\texttt{au} & astronomical unit & $1.495978707\times10^{13}$ & cm \\
+\texttt{atm} & standard atmosphere & $1.01325\times10^{6}$ & dyn\,cm$^{-2}$ \\
+\texttt{R\_sun} & nominal solar radius & $6.957\times10^{10}$ & cm \\
+\texttt{R\_jup} & nominal equatorial radius of Jupiter & $7.1492\times10^{9}$ & cm \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{References.} Every block except \texttt{[network]} must have a reference in its key \texttt{ref}: every species, reaction, bin, absorber, cooling term, collision law and table, and every \texttt{[constants]} block. The reference of a \texttt{[constants]} block covers all its constants, so constants from different sources go in different blocks. A value that is a choice of the numerical method rather than a physical datum is marked \texttt{NUMERICAL:} followed by the reason, inside the reference. A block without \texttt{ref} stops the run.
+
+\paragraph{Units.} The unit of every value is fixed by its key (Table~\ref{tab:chem_units}), and the file carries no unit tags. The file is written in physical units only and knows nothing of the code units of a problem: TULIP converts every value when it reads the file, with the code units that the problem gives in \code{ProblemCodeUnits} (Section~\ref{sec:chem_units_hook}).
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Units of the values of a chemistry file.}
+\label{tab:chem_units}
+\begin{tabularx}{\textwidth}{@{}Xl@{}}
+\toprule
+Value & Unit \\
+\midrule
+masses of species & u (atomic mass units) \\
+energies (constants, levels, heat, electron energy, photon energy, thresholds) & eV \\
+temperatures & K \\
+number densities (inside the laws) & cm$^{-3}$ \\
+rate coefficient of a reaction with $N$ reactant particles, electrons included & cm$^{3(N-1)}$\,s$^{-1}$ \\
+cross sections & cm$^2$ (\texttt{VERNER}: Mb, as in the source) \\
+polarizabilities & cm$^3$ \\
+luminosities & erg\,s$^{-1}$ \\
+energy fluxes & erg\,cm$^{-2}$\,s$^{-1}$ \\
+distances & cm \\
+cooling terms (law times densities) & erg\,cm$^{-3}$\,s$^{-1}$ \\
+collision frequencies & s$^{-1}$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Related formats.} Chemical kinetics has well-established text formats: CHEMKIN \citep{kee1996} in combustion and gas-phase kinetics, and the UMIST \citep{mcelroy2013} and KIDA \citep{wakelam2012} databases in astrochemistry. None of them describes what a multi-fluid code needs: fluids with their own temperatures and velocities, the rule by which the products of a reaction share the momentum and energy of the reactants, absorbers with cross sections, photoelectrons, and collisions between fluids. The TULIP chemistry file is therefore written like the run deck of TULIP (Section~\ref{sec:deck}), with blocks and \texttt{key = value} lines. From the kinetics formats it keeps the arrow \texttt{=>} of an irreversible reaction and the modified Arrhenius (Kooij) form of the rate coefficient, as the law \texttt{KOOIJ}.
+
+\section{The blocks}
+\label{sec:chem_blocks}
+
+Table~\ref{tab:chem_blocks} lists the block types. The subsections below describe each of them: what it is for, its keys, and an example from a distributed file.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Block types of a chemistry file. ``Once'' means at most one block of that type per file.}
+\label{tab:chem_blocks}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Header & Content \\
+\midrule
+\texttt{[network]} & what the file is (required, once) \\
+\texttt{[constants]} & named values with one reference (any number of blocks) \\
+\texttt{[species name]} & one fluid \\
+\texttt{[reaction name]}, \texttt{[reaction]} & one reaction (the name is optional) \\
+\texttt{[spectrum]} & the distance of the planet, or a spectrum given as a table (once) \\
+\texttt{[bin name]} & one spectral bin \\
+\texttt{[photoionization name]} & the photoionization of the species \texttt{name} \\
+\texttt{[photoelectrons]} & how the energy of the photoelectrons is spent (once) \\
+\texttt{[cooling name]} & one cooling term \\
+\texttt{[collisions]} & default collision laws for whole classes of pairs (once) \\
+\texttt{[collision s1 s2]} & the collision law of one pair \\
+\texttt{[electron\_collisions]} & default electron collision law of the ions (once) \\
+\texttt{[electron\_collision name]} & the electron collision law of one species \\
+\texttt{[table name]} & a table of numbers \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{\texttt{[network]}}
+Identifies the file. Keys: \texttt{format}, the version of the format (\texttt{2}; required), \texttt{title}, and \texttt{source}, the publication the network follows. Format~1, an older layout with keyword blocks closed by \texttt{END}, is no longer read.
+\begin{lstlisting}[language=deck]
+[network]
+format = 2
+title  = H/He escape network
+source = Falorca & Vidotto (2026), Tables A1 and A2
+\end{lstlisting}
+
+\subsection{\texttt{[constants]}}
+Named values, one \texttt{name = expression} per line, and the key \texttt{ref}, the reference of all the constants of the block. A constant may use the constants defined before it, in the same block or in an earlier one. A block needs at least one constant.
+\begin{lstlisting}[language=deck]
+[constants]                    # eV
+ref    = NIST ASD (Kramida et al. 2024)
+I_H    = 13.598434
+I_He   = 24.587388
+E_23S  = 19.819615
+I_He3S = I_He - E_23S
+\end{lstlisting}
+
+\subsection{\texttt{[species name]}}
+One fluid; the order of the blocks is the order of the fluids in the code. Electrons are not species: they are the massless, quasi-neutral component of Section~\ref{sec:electrons}, and their density follows from the charges of the species. In equations they are written \texttt{e-}. The keys:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Key & Meaning \\
+\midrule
+\texttt{mass} & particle mass in u, $>0$ (required) \\
+\texttt{charge} & charge state $Z\ge0$ (required) \\
+\texttt{gamma} & adiabatic index $\gamma>1$ (required): 5/3 for atoms and ions \\
+\texttt{element} & the nucleus, as a chemical symbol, or the composition of a molecule such as \texttt{H:2 O:1} (required). TULIP uses it to check that every reaction conserves the elements \\
+\texttt{level} & excitation energy above the ground state of the same ion, in eV, for an excited species such as He($2^3$S). It documents the species: TULIP stores it but uses it in no formula, since the energies of the reactions are given by their \texttt{heat} and \texttt{electron\_energy} \\
+\texttt{polarizability} & static dipole polarizability in cm$^3$, needed only by the collision law \texttt{LANGEVIN} \\
+\texttt{thermal} & thermal particles per heavy particle (default 1). A fluid that carries the pressure of its own electrons has $1+Z$; this is allowed only without an electron model (Section~\ref{sec:electrons}) \\
+\texttt{trace} & the name of a parent fluid: the species is then a static trace of that fluid and moves with its velocity and temperature (Section~\ref{sec:trace_species}) \\
+\texttt{ref} & reference of the mass and the data above \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\begin{lstlisting}[language=deck]
+[species He3S]
+mass           = 4.002602
+charge         = 0
+gamma          = 5/3
+element        = He
+level          = E_23S
+polarizability = 315.63*a0^3
+ref            = CIAAW 2021; alpha: Yan & Babb (1998)
+\end{lstlisting}
+
+\subsection{\texttt{[reaction name]}}
+\label{sec:chem_reactions}
+One reaction. The name is optional; without it the reaction is named after its equation. The name labels the reaction in the start-up report and in the rate table, and it is how an \texttt{ONSPOT} reaction refers to its parent (below). A reaction block answers five questions: what reacts, how fast, at which temperature, what happens to the energy, and who receives the momentum.
+
+\paragraph{What reacts: \texttt{equation}.} The reactants, the arrow \texttt{=>}, and the products. Terms are separated by a space, a plus sign and a space, because species names may contain \texttt{+}. An integer followed by a space is a stoichiometric coefficient (\texttt{2 H => H2}). Electrons are written \texttt{e-} (or \texttt{e}) and photons \texttt{hv} (or \texttt{photon}). Photons are not counted; electrons count for the charge balance and the rate. Every reaction is irreversible and needs at least one reactant that is a species. A reverse process is a reaction of its own with its own rate, and the arrows \texttt{->} and \texttt{<=>} are not accepted. TULIP checks that the reaction conserves every element and the charge, so electrons must be written wherever they take part.
+
+\paragraph{How fast: \texttt{rate}.} The name of a rate law and its parameters (Section~\ref{sec:chem_laws}). The law gives the rate coefficient $k(T)$, and the number of events per cm$^3$ and per second is
+\begin{equation}
+R = k(T)\prod_{\text{reactants } j} n_j^{\nu_j},
+\end{equation}
+where $\nu_j$ is the stoichiometric coefficient of reactant $j$, and the product includes the electrons if \texttt{e-} is a reactant ($n_e=\sum_s Z_s n_s$). The unit of $k$ follows: s$^{-1}$ for one reactant particle, cm$^3$\,s$^{-1}$ for two, cm$^6$\,s$^{-1}$ for three. A radiative decay $\mathrm A\to\mathrm B+h\nu$, for example, has one reactant and $R=A\,n_{\rm A}$ with the law \texttt{CONST}~$A$. A rate that comes out negative is set to zero.
+
+\paragraph{At which temperature: \texttt{temperature}.} In a multi-fluid gas every fluid has its own temperature, so each reaction says which one its coefficient depends on:
+\begin{description}[leftmargin=1.5em,font=\normalfont\ttfamily]
+    \item[te] the electron temperature, for reactions driven by electrons (impact ionization and excitation, recombination). Its value depends on the electron model of the run: $T_e$ with evolved electrons, the common temperature of the charged fluids with \code{EqualTemperature}, and the mixture temperature (below) without an electron model, also when a fluid carries its electrons with \texttt{thermal}. This is the default when \texttt{e-} is a reactant.
+    \item[pair] the temperature of the relative motion of two heavy reactants, $T_{12}=(m_1T_2+m_2T_1)/(m_1+m_2)$, for collisions of two heavy particles such as charge exchange. The reaction must have exactly two heavy reactants of two different species.
+    \item[mix] the mixture temperature $\sum_sp_s/\sum_sd_sn_s$, with $d_s$ the thermal particles of species $s$: the temperature of the gas as a whole.
+    \item[species \textit{name}] the temperature of one species.
+    \item[none] no temperature: the law must not depend on $T$ (a radiative decay).
+\end{description}
+A reaction without an electron among its reactants must state its temperature, except an \texttt{ONSPOT} reaction, which has none. In a cell where the selected temperature is zero or negative, the reaction does not proceed.
+
+\paragraph{What happens to the energy: \texttt{heat}, \texttt{heat\_to}, \texttt{electron\_energy}.} The particles carry their own energy from the reactants to the products (Section~\ref{sec:reactions}). A reaction may in addition release or absorb energy:
+\begin{itemize}[leftmargin=*]
+    \item \texttt{heat} is the energy, in eV per event, released into the thermal energy of the heavy particles: positive for an exothermic reaction, negative for an endothermic one. Charge transfer from H$^+$ to He, for example, needs the difference of the ionization energies, \texttt{heat = -(I\_He - I\_H)}. By default the heat goes to the recipients of the energy channel \code{ReactionHeat} (Section~\ref{sec:routing}); \texttt{heat\_to} names the species that receive or provide it instead, shared in proportion to their thermal energy.
+    \item \texttt{electron\_energy} is the energy, in eV per event, given to the electrons; it is negative when the energy is taken from them. An ionization by electron impact takes the ionization energy, \texttt{electron\_energy = -I\_H}. With evolved electrons the energy goes to the electron fluid. Where the charged fluids carry their electrons, it goes to the common thermal pool of those electrons. Without any electron thermal energy in the model it is ignored, and the energy must then appear in \texttt{heat} or as a cooling term (Section~\ref{sec:reactions}).
+\end{itemize}
+
+\paragraph{Who receives the momentum: \texttt{inherit}, \texttt{centre\_of\_mass}.} When two or more reactant species meet two or more product species, the reaction must say how the products share the momentum and the energy of the reactants:
+\begin{itemize}[leftmargin=*]
+    \item \texttt{inherit = A=B C=D \ldots} lists (reactant, product) pairs: product \texttt{B} is made of the particles of reactant \texttt{A} and keeps their velocity and temperature. This is right for charge exchange, charge transfer and Penning ionization, where only an electron changes hands. Both species of a pair must carry the same mass per event, and a species may appear in only one pair.
+    \item \texttt{centre\_of\_mass = on} shares the momentum and energy among the products in proportion to their mass, as in an inelastic collision. The values \texttt{on}, \texttt{yes}, \texttt{true}, \texttt{1} and \texttt{off}, \texttt{no}, \texttt{false}, \texttt{0} are accepted.
+\end{itemize}
+Species that are in no inherit pair share by the centre-of-mass rule. With a single reactant species or a single product species, conservation alone settles the question, and neither key is needed.
+
+\paragraph{Photons absorbed on the spot: \texttt{photon\_energy}, \texttt{ONSPOT}.} Some reactions emit a photon that is absorbed close to where it was made, such as the recombination photons of helium, which can ionize hydrogen. Instead of transporting these photons, a network can absorb them on the spot. The emitting reaction, the \emph{parent}, states the energy of its photon with \texttt{photon\_energy}, in eV. Each absorbing reaction has the law \texttt{ONSPOT} followed by the name of the parent, and a single absorbing species as its reactant; that species needs a \texttt{[photoionization]} block, whose cross section is evaluated at the photon energy. The photons of the parent are shared among its \texttt{ONSPOT} reactions in proportion to $n\sigma$ (Table~\ref{tab:chem_laws}). The electron energy of an \texttt{ONSPOT} reaction defaults to the photon energy minus the threshold of the absorber.
+\begin{lstlisting}[language=deck]
+[reaction RecHeAB]
+equation      = Hep + e- => He1S + hv
+rate          = POWER 1.54e-13 -0.486 1e4
+photon_energy = E_rec
+ref           = Benjamin et al. (1999); Falorca & Vidotto (2026), Table A1
+
+[reaction]
+equation = H + hv => Hp + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3
+\end{lstlisting}
+
+\paragraph{Changing a law: \texttt{times}, \texttt{clamp\_T}.} \texttt{times} multiplies the rate coefficient by a further law of Table~\ref{tab:chem_laws}, and may be given up to two times. \texttt{clamp\_T = Tmin Tmax}, with $0<T_{\min}<T_{\max}$, evaluates the laws at a temperature held within that range, for a fit that misbehaves outside its range of validity. The clamp is a numerical choice, so the reference must say \texttt{NUMERICAL} and why.
+
+\paragraph{All keys.}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Key & Meaning \\
+\midrule
+\texttt{equation} & reactants \texttt{=>} products (required) \\
+\texttt{rate} & rate law and parameters (required) \\
+\texttt{temperature} & \texttt{te}, \texttt{pair}, \texttt{mix}, \texttt{species} \textit{name} or \texttt{none}; default \texttt{te} if \texttt{e-} is a reactant, otherwise required \\
+\texttt{heat} & energy released into the heavy particles per event [eV], positive if exothermic \\
+\texttt{heat\_to} & the species that receive \texttt{heat} (requires \texttt{heat}) \\
+\texttt{electron\_energy} & energy given to the electrons per event [eV], negative if taken from them \\
+\texttt{inherit} & \texttt{A=B \ldots}: product \texttt{B} is made of the particles of reactant \texttt{A} \\
+\texttt{centre\_of\_mass} & \texttt{on}: the other products share by the centre-of-mass rule \\
+\texttt{photon\_energy} & energy of the photon the reaction emits, when it is absorbed on the spot [eV] \\
+\texttt{times} & a further law that multiplies $k$ (at most twice) \\
+\texttt{upsilon} & the collision strength of the law \texttt{EXCITATION} (only with that law) \\
+\texttt{clamp\_T} & \texttt{Tmin Tmax}: clamp of the temperature (needs a \texttt{NUMERICAL} reference) \\
+\texttt{ref} & reference (required) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Examples.}
+\begin{lstlisting}[language=deck]
+[reaction CTHpHe]
+equation    = Hp + He1S => H + Hep
+rate        = KOOIJ 1.75e-11 -0.75 128000 300
+temperature = pair
+inherit     = Hp=H He1S=Hep
+heat        = -(I_He - I_H)
+heat_to     = Hp He1S
+ref         = Koskinen et al. (2013); Falorca & Vidotto (2026), Table A1
+
+[reaction Decay]
+equation    = He3S => He1S + hv
+rate        = CONST 1.272e-4
+temperature = none
+ref         = Drake (1971)
+\end{lstlisting}
+The first block reads: H$^+$ and ground-state He give H and He$^+$, at the rate
+\begin{equation*}
+R=1.75\times10^{-11}\Big(\frac{T_{12}}{300\,\mathrm K}\Big)^{-0.75}e^{-128000\,\mathrm K/T_{12}}\;n_{\rm H^+}\,n_{\rm He}\quad\mathrm{cm^{-3}\,s^{-1}},
+\end{equation*}
+where $T_{12}$ is the temperature of the relative motion of the H$^+$ and He fluids. Each event takes $I_{\rm He}-I_{\rm H}=10.99$\,eV from the thermal energy of the H$^+$ and He fluids. The new H atom is the old proton, with its velocity and temperature, and the new He$^+$ ion is the old He atom. The second block is the radiative decay of metastable He($2^3$S) to the ground state, at the constant rate of $1.272\times10^{-4}$\,s$^{-1}$ per atom.
+
+\subsection{Rate laws}
+\label{sec:chem_laws}
+A rate law is a formula built into TULIP and evaluated on the CPU and the GPU; the file gives its name and its parameters, in the order of Table~\ref{tab:chem_laws}. The same laws serve the reactions, the cooling terms and the electron collisions. The temperature $T$ is the one the block selects, in kelvin; where a law compares an energy with the temperature, $kT$ is in eV. A form that is not in the table can be written as an expression in \texttt{T} with the law \texttt{PARSER}, which is compiled once at start-up by the parser of AMReX and also runs on GPUs. A law that needs more than one temperature remains a C++ hook of the problem.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Rate laws of reactions, cooling terms and electron collisions. $T$ in K; $kT$ in eV where it divides an energy.}
+\label{tab:chem_laws}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{0.25\textwidth}L@{}}
+\toprule
+Law & Parameters & $k(T)$ \\
+\midrule
+\texttt{CONST} & $a$ & $a$ \\
+\texttt{POWER} & $a$, $b$, $T_0$ & $a\,(T/T_0)^b$ \\
+\texttt{KOOIJ} & $a$, $b$, $c$, $T_0$ & $a\,(T/T_0)^b\,e^{-c/T}$ \\
+\texttt{KOOIJ\_CEN} & $a$, $b$, $c$, $T_0$ & $a\,(T/T_0)^b\,e^{-c/T}\,\big[1+(T/10^5\,\mathrm K)^{1/2}\big]^{-1}$ \\
+\texttt{HUI\_GNEDIN} & $a$, $b$, $c$, $d$, $e$, $L$ & $a\,\lambda^b\,\big[1+(\lambda/c)^d\big]^{-e}$, \ $\lambda=L/T$ \\
+\texttt{DIELECTRONIC} & $a$, $b$, $c$, $d$, $e$ & $a\,T^b\,e^{-c/T}\,\big(1+d\,e^{-e/T}\big)$ \\
+\texttt{EXCITATION} & $a$, $E_{\rm ref}$, $\Delta E$, $g$ & $a\,(E_{\rm ref}/kT)^{1/2}\,e^{-\Delta E/kT}\;\Upsilon(T)/g$ \\
+\texttt{RR\_BADNELL} & $A$, $B$, $T_0$, $T_1$, $C$, $T_2$ & $A\Big[\sqrt{T/T_0}\,\big(1+\sqrt{T/T_0}\big)^{1-B'}\big(1+\sqrt{T/T_1}\big)^{1+B'}\Big]^{-1}$, \ $B'=B+C\,e^{-T_2/T}$ \\
+\texttt{DR\_BADNELL} & $c_1$, $E_1$, \ldots, $c_n$, $E_n$ \ ($n\le9$) & $T^{-3/2}\sum_{i=1}^n c_i\,e^{-E_i/T}$ \\
+\texttt{VORONOV} & $\Delta E$, $P$, $A$, $X$, $K$ & $A\,\big(1+P\,U^{1/2}\big)\,U^K e^{-U}/(X+U)$, \ $U=\Delta E/kT$ \\
+\texttt{KINGDON\_FERLAND} & $a$, $b$, $c$, $d$, $T_1$, $T_2$, $e$ & $10^{-9}\,a\,t^b\,\big(1+c\,e^{d\,t}\big)\,e^{-10^4 e/T}$, \ $t=\min\!\big(\max(T,T_1),T_2\big)/10^4$ \\
+\texttt{PARSER} & expression in \texttt{T} & the expression \\
+\texttt{ONSPOT} & name of the parent & $R=R_{\rm parent}\,n_s\sigma_s(E)\big/\sum_j n_j\sigma_j(E)$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{When to use which law.}
+\begin{description}[leftmargin=1.5em,font=\normalfont\ttfamily]
+    \item[CONST] a coefficient that does not depend on temperature, such as the Einstein coefficient of a radiative decay (with \texttt{temperature = none}).
+    \item[POWER] a power law in temperature, the usual form of radiative recombination coefficients.
+    \item[KOOIJ] the modified Arrhenius form of the UMIST and KIDA databases, which use $T_0=300$\,K.
+    \item[KOOIJ\_CEN] the Kooij form with the high-temperature correction of \citet{cen1992}, used in his rates of collisional ionization and excitation.
+    \item[HUI\_GNEDIN] the recombination fits of \citet{hui1997}, with $L$ twice the ionization threshold of the ion expressed as a temperature.
+    \item[DIELECTRONIC] the dielectronic recombination fit of \citet{black1981}.
+    \item[EXCITATION] excitation by electron impact, from a collision strength $\Upsilon$ \citep{osterbrock2006}. The reaction needs the key \texttt{upsilon}: \texttt{upsilon = BIEXP p q r s} gives $\Upsilon=p\,e^{qT}+r\,e^{sT}$, and \texttt{upsilon = CONST u} the constant $\Upsilon=u$. With $a=2\sqrt\pi\,a_0^2\,\alpha\,c$ (written \texttt{2*sqrt(pi)*a0\^{}2*alpha*c}) and $E_{\rm ref}=$ \texttt{Ry}, the law is the familiar $8.629\times10^{-6}\,T^{-1/2}e^{-\Delta E/kT}\,\Upsilon/g$\,cm$^3$\,s$^{-1}$, with $g$ the statistical weight of the lower level.
+    \item[RR\_BADNELL] radiative recombination \citep{badnell2006}: the six columns of Badnell's table, with temperatures in K. Where the table has four columns, $C=T_2=0$. $T_0$ and $T_1$ must be positive.
+    \item[DR\_BADNELL] dielectronic recombination \citep{badnell2003}, with $c_i$ in cm$^3$\,s$^{-1}$\,K$^{3/2}$ and $E_i\ge0$ in K, up to nine pairs. The same form with $T$ in eV \citep{mazzotta1998} converts by $c_i\to c_i\,(\mathrm{eV}/k_B)^{3/2}$ and $E_i\to E_i\,\mathrm{eV}/k_B$.
+    \item[VORONOV] ionization by electron impact \citep{voronov1997}, with $\Delta E>0$ in eV as in Voronov's table, and $X\ge0$.
+    \item[KINGDON\_FERLAND] charge transfer with H and H$^+$ \citep{kingdon1996}. $a$ is in units of $10^{-9}$\,cm$^3$\,s$^{-1}$, as in their tables; outside its range $0<T_1<T_2$ the fit is held at its end values (the factor $e^{-10^4 e/T}$ excepted); $e=0$ for their recombination table.
+    \item[PARSER] any formula in \texttt{T}, for example \texttt{PARSER 1.0e-9*exp(-T/5000)}. Double quotes around the expression are optional.
+    \item[ONSPOT] the absorption of photons on the spot (Section~\ref{sec:chem_reactions}): the photons of energy $E$ made by the parent reaction are shared among the absorbers $j$ of its \texttt{ONSPOT} reactions, with the cross sections of their \texttt{[photoionization]} blocks at $E$. It is a law of reactions only.
+\end{description}
+
+\subsection{\texttt{[spectrum]} and \texttt{[bin name]}}
+\label{sec:chem_spectrum}
+The light of the star at the planet, divided into $N$ spectral bins. A bin $b$ has one photon energy $E_b$ and an energy flux $F_b$ at the planet, which TULIP converts to the photon flux $F_b/E_b$. A bin can stand for a single line or for a whole band of the spectrum (Section~\ref{sec:photo}). $N$ is set by the file: it is the number of \texttt{[bin]} blocks, or the number of rows of the table of a tabulated spectrum. There is no upper limit, but the cost of the radiation grows with $N$, since the ray transport keeps $N$ transmissions per cell and every absorber is evaluated in every bin. The distributed files use between 2 and 20 bins. The two ways of giving the bins are not mixed in one file.
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Block & Key & Meaning \\
+\midrule
+\texttt{[spectrum]} & \texttt{distance} & distance of the planet from the star [cm], needed by \texttt{luminosity} and \texttt{flux\_at} \\
+ & \texttt{table} & a tabulated spectrum: one bin per row of that \texttt{[table]} \\
+ & \texttt{energy}, \texttt{flux} & for a tabulated spectrum: the photon energy [eV] and the energy flux [erg\,cm$^{-2}$\,s$^{-1}$] of a bin, as expressions of the column names of the table \\
+ & \texttt{flux\_at} & for a tabulated spectrum: the distance $d_{\rm ref}$ at which \texttt{flux} is given; the flux is scaled by $(d_{\rm ref}/d)^2$ \\
+ & \texttt{ref} & reference \\
+\texttt{[bin name]} & \texttt{energy} & photon energy [eV] \\
+ & \texttt{luminosity} & luminosity of the band [erg\,s$^{-1}$]; the flux is $L/(4\pi d^2)$ \\
+ & \texttt{flux} & energy flux at the planet [erg\,cm$^{-2}$\,s$^{-1}$]. A bin has either \texttt{luminosity} or \texttt{flux} \\
+ & \texttt{ref} & reference \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The \texttt{[spectrum]} block is needed only for a distance or a tabulated spectrum; bins that give their \texttt{flux} need none, as in the example of Section~\ref{sec:chem_example}. Every photon energy must be positive and every flux non-negative. Bins given by their luminosities:
+\begin{lstlisting}[language=deck]
+[spectrum]
+distance = problem.orbit_au*au
+ref      = Piaulet et al. (2021): a = 0.0566 au
+
+[bin sEUV]
+energy     = 20.0
+luminosity = (10^28.86 - 10^28.24)
+ref        = Sanz-Forcada et al. (2025), Table C.3
+
+[bin Xray]
+energy     = 248.0
+luminosity = 10^27.67
+ref        = Sanz-Forcada et al. (2025), Table C.3
+\end{lstlisting}
+A tabulated spectrum, the SOLID spectrum of \citet{gillet2023} given at 1\,au. Each row of the table \texttt{solid} becomes one bin, and the two expressions are evaluated with the values of its columns:
+\begin{lstlisting}[language=deck]
+[spectrum]
+distance = problem.orbit_AU*au
+table    = solid
+energy   = E0_eV + I_H
+flux     = f_lambda*dlambda_A
+flux_at  = au
+ref      = Gillet et al. (2023), Table A.1
+\end{lstlisting}
+
+\subsection{\texttt{[photoionization name]}}
+\label{sec:chem_photoionization}
+The photoionization of the species \texttt{name}, the absorber. Keys, all required: \texttt{product}, the species it becomes; \texttt{cross\_section}, the law and its parameters; \texttt{threshold}, the ionization energy in eV; and \texttt{ref}. Each block is one absorption channel of the code (Section~\ref{sec:photo}). A bin ionizes the absorber only if its photon energy is at least the threshold, and the photoelectron then receives the photon energy minus the threshold. The cross section is evaluated once per bin, when the file is read. The number of blocks is limited by the compile-time option \texttt{MAX\_PHOTO\_CHANNELS} (Section~\ref{sec:chem_limits}). A spectrum needs at least one \texttt{[photoionization]} block, and vice versa.
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{0.27\textwidth}L@{}}
+\toprule
+Law & Parameters & $\sigma(E)$ \\
+\midrule
+\texttt{VERNER} & $E_{\rm th}$, $E_0$, $\sigma_0$ [Mb], $y_a$, $P$, $y_w$, $y_0$, $y_1$ & $\sigma_0\big[(x-1)^2+y_w^2\big]\,y^{P/2-5.5}\big(1+\sqrt{y/y_a}\big)^{-P}$, \ $x=E/E_0-y_0$, \ $y=\sqrt{x^2+y_1^2}$; zero below $E_{\rm th}$ \\
+\texttt{VERNER\_TOTAL} & $Z$, $N$ & the total cross section of the ion with nuclear charge $Z$ and $N$ electrons, $1\le N\le Z\le30$ \\
+\texttt{CONST} & $\sigma$ [cm$^2$] & $\sigma$ in every bin above the threshold \\
+\texttt{TABLE} & column & the value of that column of the tabulated spectrum, per bin [cm$^2$] \\
+\texttt{PARSER} & expression in \texttt{E} & the expression, with $E$ in eV and $\sigma$ in cm$^2$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\texttt{VERNER} is the analytic fit of \citet{verner1996} for one shell, with the parameters of their Table~1. For H-like and He-like ions, whose electrons are all in the 1s shell, it is the total cross section. For heavier atoms use \texttt{VERNER\_TOTAL}, which sums the partial cross sections of all shells as D.\,A.~Verner's Fortran subroutine \texttt{phfit2} (version 2, 1996) does: the outer shells from \citet{verner1996} and the inner shells from \citet{verner1995}, with the orbital term of each shell and the switch between the two fits at the inner-shell edge, exactly as in the Fortran. Its data are in \file{src/Physics/Chemistry/VernerPhfit2.H}, written by \file{chemistry/tools/verner\_phfit2.py} from \file{phfit2.f}. \texttt{TABLE} needs a tabulated spectrum.
+\begin{lstlisting}[language=deck]
+[photoionization H]
+product       = Hp
+cross_section = VERNER 13.60 4.298e-1 5.475e4 3.288e1 2.963 0 0 0
+threshold     = I_H
+ref           = Verner et al. (1996), Table 1
+\end{lstlisting}
+
+\subsection{\texttt{[photoelectrons]}}
+\label{sec:chem_photoelectrons}
+What happens to the energy of the photoelectrons (Section~\ref{sec:photo}). In a mostly neutral gas, a fast photoelectron spends part of its energy on further ionizations and on excitations, and only the rest heats the gas \citep{shull1985}. The block is optional and needs a spectrum.
+\begin{itemize}[leftmargin=*]
+    \item \texttt{model = none}: the whole energy of the photoelectron heats the gas ($\eta=1$), with no secondary ionizations. This is also what happens without the block, unless the problem implements the hook \code{ProblemPhotoelectronOutcome}.
+    \item \texttt{model = table}: per bin, the heating efficiency $\eta$ and the number $\Phi$ of secondary ionizations are fits in the electron fraction $x_e=n_e/\sum_sn_s$, read from two tables with one row per bin:
+    \begin{equation*}
+    \eta=\exp\Big(\sum_{n=1}^{4}a_n\,(\log_{10}x_e)^n\Big),\qquad \Phi=\sum_{n=1}^{4}b_n\,(\log_{10}x_e)^n .
+    \end{equation*}
+    The secondary ionizations are counted in the channel of the primary ionization: a photoelectron freed from H ionizes further H atoms.
+\end{itemize}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Key & Meaning \\
+\midrule
+\texttt{model} & \texttt{none} or \texttt{table} (required) \\
+\texttt{heating} & \texttt{EXP\_POLY\_LOG10} \textit{table}: $\eta$ from the columns \texttt{a1} \ldots{} \texttt{a4} of the table \\
+\texttt{heating\_clamp} & \texttt{min max}: the bounds of $\eta$ (default 0 and 1; requires \texttt{heating}) \\
+\texttt{secondary} & \texttt{POLY\_LOG10} \textit{table}: $\Phi$ from the columns \texttt{b1} \ldots{} \texttt{b4}; a negative $\Phi$ counts as 0 \\
+\texttt{xe\_range} & \texttt{min max}, with $0<\mathrm{min}<\mathrm{max}$: $x_e$ is clamped to this range, the range of validity of the fits (required with \texttt{model = table}) \\
+\texttt{fully\_ionized} & for $x_e$ at or above this value, $\eta=1$ and $\Phi=0$ (default 2, that is, never) \\
+\texttt{energy\_budget} & \texttt{on} (default) or \texttt{off}: keep $\eta E_0+\Phi I\le E_0$ by reducing $\Phi$ \\
+\texttt{ref} & reference \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\texttt{model = table} needs \texttt{heating}, \texttt{secondary} or both, and \texttt{xe\_range}. The fits are polynomials in $\log_{10}x_e$, so the lower end of the range must keep $x_e$ away from zero, which it reaches in a cell without electrons. The hydrogen network of \citet{gillet2023} uses
+\begin{lstlisting}[language=deck]
+[photoelectrons]
+model         = table
+heating       = EXP_POLY_LOG10 eta_fit
+heating_clamp = 0.05 1
+secondary     = POLY_LOG10 phi_fit
+xe_range      = 1.0e-4 1
+fully_ionized = 0.9999
+energy_budget = on
+ref           = Gillet et al. (2023), Tables A.1 and A.2; NUMERICAL: the energy budget clips Phi to the photoelectron energy
+\end{lstlisting}
+
+\subsection{\texttt{[cooling name]}}
+\label{sec:chem_cooling}
+One optically thin radiative loss (Section~\ref{sec:cooling}). A cooling term is a rate law times a product of number densities, and gives the energy lost in erg\,cm$^{-3}$\,s$^{-1}$. Keys:
+\begin{itemize}[leftmargin=*]
+    \item \texttt{rate}: a law of Table~\ref{tab:chem_laws}, except \texttt{ONSPOT} and \texttt{EXCITATION} (required);
+    \item \texttt{densities}: the factors that multiply the law, separated by \texttt{*} (required). A factor is \texttt{e-}, a species, or a weighted sum in parentheses: \texttt{e- * (Hp + Hep + 4*Hepp)} is $n_e\,(n_{\rm H^+}+n_{\rm He^+}+4n_{\rm He^{2+}})$;
+    \item \texttt{temperature}: \texttt{te} (the default), \texttt{mix} or \texttt{species} \textit{name}, with the meanings of Section~\ref{sec:chem_reactions};
+    \item \texttt{times}: further laws that multiply the first, at most two;
+    \item \texttt{times\_kT}: a number $f$; the term is multiplied by $f\,k_BT$, for a law that is the rate coefficient of a process removing about $f\,k_BT$ per event. With \texttt{clamp\_T}, this $T$ is clamped too;
+    \item \texttt{clamp\_T}: as for reactions (needs a \texttt{NUMERICAL} reference);
+    \item \texttt{ref}: reference (required).
+\end{itemize}
+A term is skipped in a cell where its temperature is not positive. The sum of all terms is the loss $\Lambda$ of the cell. It is never negative: a term with a negative coefficient can reduce the loss, but cannot heat the gas.
+
+The energy that electrons lose to ionizations and excitations that are reactions of the network belongs to those reactions, through their \texttt{electron\_energy}, and must not be repeated here. Only where the model has no electron thermal energy, so that \texttt{electron\_energy} is ignored, does that energy belong in a cooling term (or in the \texttt{heat} of the reaction).
+\begin{lstlisting}[language=deck]
+[cooling rec_Hp]
+rate      = POWER 8.70e-27 0.5 1
+times     = POWER 1 -0.2 1e3
+densities = e- * Hp
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2
+
+[cooling free_free]
+rate      = POWER 1.5*1.42e-27 0.5 1
+densities = e- * (Hp + Hep + 4*Hepp)
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2 (with its factor 3/2)
+\end{lstlisting}
+
+\subsection{\texttt{[collisions]} and \texttt{[collision s1 s2]}}
+\label{sec:chem_collisions}
+The friction and heat exchange between the heavy fluids (Section~\ref{sec:collisions}). A collision law gives the momentum-transfer frequency $\nu_{12}$ of a particle of species~1 colliding with species~2, in s$^{-1}$. The reverse frequency follows from momentum conservation, $\rho_1\nu_{12}=\rho_2\nu_{21}$, so one law serves the pair.
+
+Laws are given in two ways. The block \texttt{[collisions]} sets a default law for each class of pairs, with the keys \texttt{ion\_ion}, \texttt{ion\_neutral} and \texttt{neutral\_neutral}. A block \texttt{[collision s1 s2]} sets the law of one pair, with the key \texttt{rate}; it overrides the default of its class, and the order of the two species does not matter. A pair that has neither does not collide.
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{0.17\textwidth}L@{}}
+\toprule
+Law & Parameters & $\nu_{12}$ \\
+\midrule
+\texttt{COULOMB} & -- & $\dfrac{16\sqrt\pi}{3}\,n_2\,\dfrac{m_2}{m_1+m_2}\Big(\dfrac{2k_BT_{12}}{\mu_{12}}\Big)^{-3/2}\Big(\dfrac{Z_1Z_2e^2}{\mu_{12}}\Big)^2\ln\Lambda$ \\
+\texttt{LANGEVIN} & $C$ (default 2.21) & $C\pi\,n_n\,\dfrac{m_n}{m_i+m_n}\Big(\dfrac{\alpha_nZ_i^2e^2}{\mu_{in}}\Big)^{1/2}$ \quad (ion $i$ on neutral $n$) \\
+\texttt{RESONANT} & $a$, $b$ & $a\,n_n\,T_r^{1/2}\,(1-b\log_{10}T_r)^2$, \ $T_r=(T_i+T_n)/2$ \quad (ion on neutral) \\
+\texttt{DIFFUSION} & \texttt{PD\_POWER} $A$ $s$, or \texttt{PD\_MM} $A$ $s$ $\phi_0$ $S$ $S'$ & $\dfrac{n_2\,k_BT_{12}}{m_1\,b_{12}}$, \ $b_{12}=\dfrac{pD_{12}}{k_BT_{12}}$, \ with $pD_{12}=A\,T_{12}^s$ or $A\,T_{12}^s\,[\ln(\phi_0/T_{12})]^{-2}\,e^{-S/T_{12}-S'/T_{12}^2}$ [atm\,cm$^2$\,s$^{-1}$] \\
+\texttt{HARD\_SPHERE} & $\sigma$ [cm$^2$] & $\sigma\,n_2\,v_{\rm rel}\,\dfrac{2m_2}{m_1+m_2}$ \\
+\texttt{NONE} & -- & 0 \\
+\texttt{PARSER} & expression & the expression in \texttt{n1}, \texttt{n2} [cm$^{-3}$], \texttt{T1}, \texttt{T2} [K] \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Here $\mu_{12}=m_1m_2/(m_1+m_2)$ is the reduced mass and $T_{12}=(m_1T_2+m_2T_1)/(m_1+m_2)$ the temperature of the relative motion. In detail:
+\begin{description}[leftmargin=1.5em,font=\normalfont\ttfamily]
+    \item[COULOMB] Coulomb collisions between two ions \citep{burgers1969,schunk2009}, with the mixed ion--ion Coulomb logarithm of the NRL Plasma Formulary \citep{nrl2019} in the convergent form $\tfrac12\ln(1+\Lambda^2)$ of \citet{gericke2002}, which stays positive in dense, cold plasma. Only for pairs of two ions.
+    \item[LANGEVIN] the polarization (Langevin) collisions of an ion with a neutral \citep{schunk2009}, which do not depend on temperature. Only for ion--neutral pairs, and the neutral needs its \texttt{polarizability}. A default \texttt{ion\_neutral = LANGEVIN} therefore needs the polarizability of every neutral species that has no law of its own.
+    \item[RESONANT] resonant charge exchange between an ion and its parent atom, such as H$^+$ and H \citep{schunk2009}, whose Table~4.5 gives $a$, $b$ and the range of validity for many pairs. Only for ion--neutral pairs.
+    \item[DIFFUSION] two neutral gases, from a measured binary diffusion coefficient $D_{12}$. The fits give $pD_{12}$ in atm\,cm$^2$\,s$^{-1}$, as a power law (\texttt{PD\_POWER}) or in the form of \citet{marrero1972} (\texttt{PD\_MM}), and $b_{12}=nD_{12}$ is the binary diffusion parameter, independent of the density. The key \texttt{scale} multiplies $pD_{12}$. The key \texttt{t\_max} continues $pD_{12}$ above that temperature as a power law with the logarithmic slope at \texttt{t\_max}, for fits that go wrong outside their range. Both keys belong to this law only.
+    \item[HARD\_SPHERE] a constant effective cross section $\sigma$, with the collision speed $v_{\rm rel}$ of the collision engine, which includes the drift and the thermal motion (Section~\ref{sec:collisions}).
+    \item[PARSER] any formula for $\nu_{12}$ in s$^{-1}$, in CGS units. Species~1 is the one whose \texttt{[species]} block comes first in the file.
+\end{description}
+Two more kinds of keys can stand in the block \texttt{[collisions]}:
+\begin{itemize}
+    \item The keys \texttt{scale} and \texttt{t\_max} of the law \texttt{DIFFUSION} can also be given for the default law of a class, with the name of the class in front: \texttt{neutral\_neutral\_scale} and \texttt{neutral\_neutral\_t\_max}, and likewise with \texttt{ion\_ion} and \texttt{ion\_neutral}. The default law of that class must then be \texttt{DIFFUSION}, set in the same block; otherwise the file is rejected.
+    \item \texttt{t\_min} evaluates every law with both temperatures held at or above that value, so that a fluid that has been repaired to zero pressure still collides. It is a numerical choice and needs a \texttt{NUMERICAL} reference.
+\end{itemize}
+\begin{lstlisting}[language=deck]
+[collisions]
+ion_ion     = COULOMB
+ion_neutral = LANGEVIN
+t_min       = 1
+ref         = Burgers (1969); Schunk & Nagy (2009), Ch. 4; NUMERICAL: t_min for repaired states only
+
+[collision Hp H]
+rate = RESONANT 2.65e-10 0.083
+ref  = Schunk & Nagy (2009), Table 4.5
+
+[collision H He1S]
+rate  = DIFFUSION PD_POWER 14.2e-5 1.732
+t_max = 1e4
+ref   = Marrero & Mason (1972), Table 13
+\end{lstlisting}
+
+\subsection{\texttt{[electron\_collisions]} and \texttt{[electron\_collision name]}}
+\label{sec:chem_electron_collisions}
+The heat exchange between evolved electrons and the heavy fluids (Section~\ref{sec:exchange}); these blocks need \code{electron\_model = Evolved}. A law gives the momentum-transfer frequency $\nu_{es}$ of the electrons on species $s$, and TULIP sets the exchange coefficient to
+\begin{equation*}
+C_{es}=3\,n_e\,\nu_{es}\,\frac{m_e}{m_e+m_s}
+\end{equation*}
+\citep{burgers1969,schunk2009}. There are two blocks:
+\begin{itemize}[leftmargin=*]
+    \item \texttt{[electron\_collisions]} with \texttt{ion = COULOMB} uses Coulomb collisions for every ion: the law \texttt{COULOMB} above, with the electron mass and the electron--ion Coulomb logarithm of \citet{nrl2019}, again in its convergent form;
+    \item \texttt{[electron\_collision name]} sets the law of one species with the key \texttt{rate}: \texttt{COULOMB}, or a rate law of Table~\ref{tab:chem_laws} (except \texttt{ONSPOT} and \texttt{EXCITATION}) that gives $k(T_e)$ in cm$^3$\,s$^{-1}$, with $\nu_{es}=k(T_e)\,n_s$. It overrides the default for that species.
+\end{itemize}
+A species without a law exchanges no heat with the electrons.
+\begin{lstlisting}[language=deck]
+[electron_collisions]
+ion = COULOMB
+ref = Burgers (1969); Schunk & Nagy (2009), Ch. 4; NRL Plasma Formulary (2019)
+
+[electron_collision H]
+rate = POWER 8.28e-10 0.5 1
+ref  = Draine, Roberge & Dalgarno (1983)
+\end{lstlisting}
+
+\subsection{\texttt{[table name]}}
+A table of numbers. The keys \texttt{ref} and \texttt{columns}, the names of the columns, come first; then one row per line, the values separated by commas or spaces. Every row has one value per column, and a value may be an expression of the constants. Other blocks refer to the table by its name and to its columns by their names: a tabulated spectrum, a \texttt{TABLE} cross section, and the fits of \texttt{[photoelectrons]}. The unit of a column is that of the value it feeds (Table~\ref{tab:chem_units}); it is good practice to state it in a comment.
+\begin{lstlisting}[language=deck]
+# SOLID spectrum of 13 Dec 2021 at 1 au
+[table solid]
+ref     = Gillet et al. (2023), Table A.1
+columns = lambda_A, dlambda_A, f_lambda,  sigma,     E0_eV
+          37.42,    44.85,     5.765e-03, 4.354e-22, 318.18
+          82.28,    44.85,     8.932e-03, 4.626e-21, 137.29
+\end{lstlisting}
+
+\section{Connecting the file to a problem}
+
+\subsection{Switches: the problem and the file}
+\label{sec:chem_switches}
+A process is on only if two places agree: its switch in \code{ProblemSetupPhysics} (\file{physics.cpp}), as for every feature of TULIP, and its blocks in the chemistry file. This is deliberate. Switching a process on or off should be a conscious decision in the code of the problem, not the side effect of editing a data file. Table~\ref{tab:chem_switches} lists the pairs. The run stops at start-up, naming both sides, if
+\begin{itemize}[leftmargin=*]
+    \item a switch is on but the file has no block for it, or the file has blocks for a process whose switch is off (reactions, photoionization, cooling, collisions);
+    \item the file has \texttt{[electron\_collisions]} or \texttt{[electron\_collision]} blocks, but the electrons are not evolved. The converse is allowed: with evolved electrons and no such blocks, the hook \code{ProblemElectronExchangeRate} gives the exchange, and without that hook there is none;
+    \item the file has \texttt{[species]} blocks and \code{ProblemSetupPhysics} also registers species with \code{config.addSpecies}: the species come from one place only;
+    \item the file has physics blocks but no \texttt{[species]} blocks;
+    \item the problem defines a C++ hook for a process that the file provides; one of the two would otherwise silently replace the other.
+\end{itemize}
+A process that cannot be written in the file keeps its C++ hook: switch it on and leave its blocks out. A problem can therefore take, say, its reactions from the file and its cooling from a hook. Two hooks are never provided by the file: \code{ProblemPhotoInflowFlux}, which shapes the incident flux in space and time, and \code{ProblemEnergyRouting}, which chooses the recipients of heating and cooling. A problem may use both together with a chemistry file.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{The switches of \code{ProblemSetupPhysics}, the blocks of the chemistry file that go with them, and the hooks that the blocks replace.}
+\label{tab:chem_switches}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.32\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}L@{}}
+\toprule
+Switch & Blocks & Hooks replaced \\
+\midrule
+(no \code{config.addSpecies}) & \texttt{[species]} & the registration of the species \\
+\code{enable\_chemical\_reactions} & \texttt{[reaction]} & \code{ProblemSetupReactions}, \code{ProblemReactionRate}, \code{ProblemReactionRates} \\
+\code{enable\_photoionization} & \texttt{[bin]} or a tabulated \texttt{[spectrum]}, with \texttt{[photoionization]}; \texttt{[photoelectrons]} optional & \code{ProblemSetupPhotoionization}; \code{ProblemPhotoelectronOutcome} if \texttt{[photoelectrons]} is present \\
+\code{enable\_radiative\_cooling} & \texttt{[cooling]} & \code{ProblemRadiativeCooling} \\
+\code{enable\_collisional\_coupling} & \texttt{[collisions]} or \texttt{[collision]} & \code{ProblemCollisionRate} \\
+\code{electron\_model = Evolved} & \texttt{[electron\_collisions]} or \texttt{[electron\_collision]} (optional) & \code{ProblemElectronExchangeRate} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Code units: \texttt{ProblemCodeUnits}}
+\label{sec:chem_units_hook}
+The file is in physical units and TULIP computes in code units (Section~\ref{sec:units}), so a problem with a chemistry file must say what its code units are. It does so in one function of \file{physics.cpp}:
+\begin{lstlisting}[language=C++]
+CodeUnits ProblemCodeUnits(const ProblemParams& params) {
+    // length [cm], mass density [g cm^-3], velocity [cm s^-1],
+    // mass of a particle of code mass 1 [g]
+    return CodeUnits(1.0e9, 1.0e-12, 1.0e6, PhysicalConstants::m_p_cgs);
+}
+\end{lstlisting}
+\code{CodeUnits} (\file{src/Core/Units.H}) derives the units of time ($t_0=L_0/v_0$), number density ($n_0=\rho_0/m_0$, with $m_0$ the mass unit), pressure ($P_0=\rho_0v_0^2$), energy per particle ($m_0v_0^2$) and temperature ($T_0=m_0v_0^2/k_B$) from these four. When the file is read, TULIP converts the masses of the species (u to code mass), the energies (eV to code energy per particle), the photon fluxes and the cross sections, once. The polarizabilities stay in CGS, because the collision laws that use them are evaluated in CGS. All laws are evaluated in physical units, at the temperature converted to kelvin, and their results are converted with factors computed once: reaction rates by $t_0/n_0$, cooling by $t_0/P_0$, and collision frequencies by $t_0$, together with the conversion to the symmetric frequency of the collision engine (Section~\ref{sec:collisions}). The same function serves the problem's own conversions (initial state, boundaries, its own hooks), so the problem and the file use the same units by construction. A deck that names a chemistry file for a problem without \code{ProblemCodeUnits} stops at start-up.
+
+\subsection{Compile-time limits}
+\label{sec:chem_limits}
+Per-cell data are held in arrays of fixed size, because a GPU thread cannot allocate memory. Two limits matter for a chemistry file. Both are options of the problem's \file{GNUmakefile}, or of the \code{make} command line:
+\begin{lstlisting}
+MAX_SPECIES        ?= 16    # fluid species
+MAX_PHOTO_CHANNELS ?= 32    # absorption channels ([photoionization] blocks)
+\end{lstlisting}
+They are passed to every file of the build, core and problem alike, so that all of them agree, and when they change, \code{make} rebuilds the TULIP and problem objects by itself. A larger value costs registers and stack in every GPU thread, and so occupancy, but nothing on CPUs beyond a little memory. If the file needs more, the run stops at start-up and names the value to set. Two further limits are fixed: at most 512 reactions, and at most two \texttt{times} factors per block. The number of spectral bins is not limited.
+
+\section{Checks when the file is read}
+\label{sec:chem_checks}
+TULIP checks the file thoroughly when it reads it, and stops at the first error with the name of the file, the line and the reason. The run stops if:
+\begin{itemize}[leftmargin=*]
+    \item a block type, a key or a law is unknown, a key is given twice, a line is not \texttt{key = value}, a block that may appear once appears twice, or a law has the wrong number of parameters;
+    \item a required key or block is missing, or a key appears without the key or law it belongs to (\texttt{heat\_to} without \texttt{heat}, \texttt{upsilon} without \texttt{EXCITATION});
+    \item a name (species, constant, table, column, reaction) is unknown or defined twice, or an expression uses an unknown name or does not give a finite number;
+    \item a value is out of range: a mass not positive, $\gamma\le1$, a negative charge, a negative flux, an \texttt{xe\_range} or \texttt{clamp\_T} in the wrong order;
+    \item a reaction does not conserve the elements or the charge, or has no heavy reactant;
+    \item a reaction in which two or more reactant species meet two or more product species states neither \texttt{inherit} nor \texttt{centre\_of\_mass};
+    \item \texttt{temperature = pair} is used without exactly two heavy reactants of two species;
+    \item a collision law is used for the wrong kind of pair, or \texttt{LANGEVIN} meets a neutral without a polarizability;
+    \item a block has no reference, or \texttt{clamp\_T} or \texttt{t\_min} is used without a \texttt{NUMERICAL} reference;
+    \item the switches of the problem and the blocks of the file disagree, or the problem defines a hook for physics that the file provides (Section~\ref{sec:chem_switches}).
+\end{itemize}
+When the reactions are built, the network is checked again, as a network written in C++ would be (Section~\ref{sec:reactions}): mass conservation to a relative $10^{-3}$, a heavy product to receive the momentum, and equal masses in every inherit pair. The checks of the photoionization module follow (Section~\ref{sec:photo}).
+
+At start-up TULIP prints the network: every species, every reaction with its law, its temperature and its reference, the bins with their energies and fluxes, the absorbers, the photoelectron model, the cooling terms, the collision laws, and the code units. A species that takes part in no reaction and no absorption is reported, since that is often a mistake. The key \texttt{table} of the \texttt{[chemistry]} section of the deck (\key{tulip.chemistry\_table}) also writes a rate table: the coefficient $k(T)$ of every reaction and every cooling term at 141 temperatures from 10 to $10^8$\,K, and the cross section of every absorber in every bin. Reactions without a temperature and \texttt{ONSPOT} reactions are listed as comments. The table is the easiest way to compare a file with its sources. \code{tulip --check tulip.params} reads the deck and the chemistry file, runs all these checks, builds the physics and stops before creating a grid.
+
+\section{Writing the chemistry of a new problem}
+\label{sec:chem_extend}
+Everything below happens in the chemistry file alone, without recompiling, unless a paragraph says otherwise.
+
+\paragraph{Start from a network.} Copy the distributed network closest to the new problem (Section~\ref{sec:chem_templates}), or \file{example.chem} for a small one, and change its \texttt{[network]} block.
+
+\paragraph{Add a species.} Add a \texttt{[species]} block with its element and its reference. The position of the block among the species is the position of the fluid in the code, so the initial conditions of the problem must follow it. Then add the reactions that make and destroy the species; a species that no reaction touches is allowed, but it is reported at start-up.
+
+\paragraph{Add a reaction.} Add a \texttt{[reaction]} block with \texttt{equation}, \texttt{rate}, \texttt{temperature} (unless an electron is a reactant) and \texttt{ref}, and, where they apply, \texttt{heat}, \texttt{electron\_energy}, and \texttt{inherit} or \texttt{centre\_of\_mass}. Write every energy as an expression of the constants of the file (\texttt{electron\_energy = -I\_H}) rather than as a number. If the formula of the rate is not in Table~\ref{tab:chem_laws}, write it with \texttt{rate = PARSER} and an expression in \texttt{T}. If such a law will serve more than one network, or if it is evaluated often enough to matter for the run time, add it to the library (below).
+
+\paragraph{Change the spectrum.} Choose the number of bins and write one \texttt{[bin]} block per bin, or a \texttt{[table]} with one row per bin, named by \texttt{table} in \texttt{[spectrum]}. Nothing else in the file needs to change: the cross sections are evaluated in every bin from their laws, except \texttt{TABLE} cross sections, which are a column of the same table. Tables of photoelectron fits must have one row per bin.
+
+\paragraph{Add an absorber, a cooling term, a collision law.} One block of that kind, with its law and its reference.
+
+\paragraph{Check.} Run \code{tulip --check}, read the network that it prints, and compare the rate table (\texttt{[chemistry] table}) with the sources of the file.
+
+\paragraph{A law that is not in the library.} A new law is written once into TULIP's C++ and is then available to every chemistry file:
+\begin{enumerate}[leftmargin=*]
+    \item write down the formula, its parameters in their order, the unit of each, the temperature it uses, and its published source;
+    \item add the law to the library in \file{src/Physics/Chemistry/}: a name in the list of laws, its number of parameters in the reader, and its evaluation, a function of the temperature and the parameters that runs on CPUs and GPUs;
+    \item add a row to the table of laws of this chapter (Table~\ref{tab:chem_laws} for reactions, cooling and electron collisions; the tables of Sections~\ref{sec:chem_photoionization} and \ref{sec:chem_collisions} for cross sections and collision frequencies);
+    \item add a unit test that compares the law with its formula at several temperatures, and check it with the rate table.
+\end{enumerate}
+A new name does not change the meaning of any existing file, so the format version stays the same.
+
+\paragraph{A block or a key that is not in the format.} A new kind of physics adds a block type, and a new property of an existing block adds a key, in the same four steps: the definition, the reader and the evaluation in \file{src/Physics/Chemistry/}, the documentation in this chapter, and a test. The format version (\texttt{format} in \texttt{[network]}) increases only when the meaning of text that an existing file may contain changes.
+
+\section{A new problem with a chemistry file}
+\label{sec:chem_new_problem}
+A new problem starts from a copy of \file{Problems/template\_problem} (Section~\ref{sec:new_problem_quick}), which contains \file{example.chem}. The comment at the top of its \file{physics.cpp} lists the four changes that make the template read the file instead of its C++ hooks. The work is:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{the chemistry file} (\file{*.chem}): start from the closest network and add or change species, reactions, spectrum, absorbers, cooling and collisions as in Section~\ref{sec:chem_extend}, every block with its reference;
+    \item \textbf{\file{physics.cpp}}: the switches of the processes (Section~\ref{sec:chem_switches}), the electron model, the geometry features (obstacle, body force, background field, absorbing layer), \code{ProblemCodeUnits}, and the declared keys of the \texttt{[problem]} section;
+    \item \textbf{\file{icbc.cpp}}: the initial state, the boundaries, the obstacle and the refinement, in the code units of \code{ProblemCodeUnits} and in the order of the \texttt{[species]} blocks;
+    \item \textbf{\file{tulip.params}}: the grid, the time stepping, the \texttt{[problem]} keys and the \texttt{[chemistry]} section;
+    \item \textbf{\file{GNUmakefile}}: the dimension, the hardware, and \texttt{MAX\_SPECIES} or \texttt{MAX\_PHOTO\_CHANNELS} if the defaults are too small.
+\end{enumerate}
+Then \code{tulip --check tulip.params} reads the deck and the chemistry file and runs every check of this chapter.
+
+\section{Template chemistry files}
+\label{sec:chem_templates}
+The directory \file{chemistry/} holds networks for atmospheric escape that a problem can use as they are (\texttt{[chemistry] file = ../../chemistry/hhe\_magnesium\_calcium.chem}) or copy and change (Table~\ref{tab:chem_templates}). Each template is the hydrogen--helium network of \citet{falorca2026} (the species H, H$^+$, He($1^1$S), He($2^3$S), He$^+$ and He$^{2+}$ and their 19 processes) with the processes of one more group of elements, and the quiet Sun as the star. \file{hhe\_wasp107b.chem} is the hydrogen--helium network alone, with the measured spectrum of WASP-107. \file{chemistry/README.txt} lists every process with its source, the abundances, the stellar spectra, the limits of each network and the checks described below. Chapter~\ref{ch:chemistry_networks} reproduces every file in full, together with those of the example problems. Each template was made with one application in mind:
+\begin{itemize}
+    \item \file{hhe\_deuterium.chem}: the fractionation of D/H \citep{genda2008,gu2023,cherubim2024};
+    \item \file{hhe\_carbon\_oxygen.chem}: the transits in the C\,{\sc ii} 1335\,\AA{} and O\,{\sc i} 1304\,\AA{} lines \citep{koskinen2013a,koskinen2013b};
+    \item \file{hhe\_magnesium\_calcium.chem}: the Mg\,{\sc ii} and Ca\,{\sc ii} lines of hot Jupiters, whose magnesium and calcium are traces in a thermosphere shaped by hydrogen and helium \citep{huang2023};
+    \item \file{hhe\_wasp107b.chem}: the He\,{\sc i} 10\,830\,\AA{} line of WASP-107b.
+\end{itemize}
+Table~\ref{tab:chem_templates} gives the size of each network.
+
+\begin{table}[ht]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Template chemistry files (\file{chemistry/}): the fluids that each one adds to the six of hydrogen and helium, and its number of fluids, reactions (including the on-the-spot absorptions of the helium recombination photons), absorbers, cooling terms and collision laws of pairs. The first three templates have 15 spectral bins, \file{hhe\_wasp107b.chem} has 4.}
+\label{tab:chem_templates}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.2\textwidth}rrrrr@{}}
+\toprule
+File & Fluids added to H/He & Fluids & Reactions & Absorbers & Cooling & Pairs \\
+\midrule
+\file{hhe\_deuterium.chem} & D, D$^+$ & 8 & 27 & 5 & 10 & 8 \\
+\file{hhe\_carbon\_oxygen.chem} & C, C$^+$, C$^{2+}$, O, O$^+$, O$^{2+}$ & 12 & 42 & 8 & 8 & 12 \\
+\file{hhe\_magnesium\_calcium.chem} & Mg, Mg$^+$, Mg$^{2+}$, Ca, Ca$^+$, Ca$^{2+}$ & 12 & 39 & 8 & 13 & 12 \\
+\file{hhe\_wasp107b.chem} & none (the star is WASP-107) & 6 & 19 & 4 & 8 & 5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Data.} Photoionization: \texttt{VERNER\_TOTAL} \citep{verner1996,verner1995}. Radiative and dielectronic recombination: \texttt{RR\_BADNELL} and \texttt{DR\_BADNELL} \citep{badnell2006,badnell2003} for C$^+$, C$^{2+}$, O$^+$, O$^{2+}$, Mg$^+$, Mg$^{2+}$ and Ca$^{2+}$; Ca$^+$ from \citet{shull1982} and \citet{mazzotta1998}. Ionization by electron impact: \texttt{VORONOV} \citep{voronov1997}. Charge transfer with H, H$^+$ and He$^+$: \citet{savin2002} for D, \citet{stancil1999} for O, \citet{stancil1998} for C, \texttt{KINGDON\_FERLAND} \citep{kingdon1996} for C$^{2+}$, O$^{2+}$ and Mg, and \citet{glover2007} and \citet{zhao2004} for He$^+$. Line cooling of Mg\,{\sc ii} h\&k, Ca\,{\sc ii} H\&K and Mg\,{\sc i} 2852\,\AA{} in the two-level, low-density form of \citet{huang2017,huang2023}, with the collision strengths of CHIANTI 11.0.2 \citep{dere1997,delzanna2021}. Neutral pairs: \citet{genda2008} for D--H, \citet{zahnle1986} for O--H, \citet{marrero1972} with the isotope mass scaling for D--He, and otherwise the hard-sphere estimate of \citet{banks1973} \citep{kockarts2002}, as in \citet{koskinen2013b}; polarizabilities from \citet{schwerdtfeger2019}. The spectrum of the first three templates is the quiet Sun of \citet{woods2009} at 1\,au, in 15 bands whose edges are the ionization thresholds of the species of the templates. Each bin carries the energy and the photon number of its band, and the deck key \texttt{orbit\_au} sets the distance of the planet. The spectrum of \file{hhe\_wasp107b.chem} is that of WASP-107 \citep{piaulet2021} in the four bins of \citet{falorca2026}: the X-ray and EUV luminosities of \citet{sanzforcada2025}, and the MUSCLES spectrum of HD~85512 \citep{france2016,loyd2016} scaled to the near-UV photometry of WASP-107 \citep{dyrek2024} (\file{chemistry/tools/wasp107\_spectrum.py}).
+
+\paragraph{Why magnesium and calcium, and not iron.} Mg$^{2+}$ (neon-like) and Ca$^{2+}$ (argon-like) have closed shells and are ionized further only at 80.1 and 50.9\,eV, so ending the network at these stages is a property of the ions. Mg\,{\sc ii} and Ca\,{\sc ii} have a single ground level and radiate almost all of their collisional excitation in one resonance doublet, which is exactly the case of the two-level cooling. The metastable 3d levels of Ca\,{\sc ii} are not included, as calcium is a trace. Iron is left out of the templates: Fe\,{\sc i} and Fe\,{\sc ii} heat and cool the gas through hundreds of levels out of local thermodynamic equilibrium, pumped by the near-UV light of the star \citep{fossati2021}, which no cooling law of the local temperature and density can represent. For the ultra-hot Jupiters whose temperature iron sets, the Mg/Ca network gives the chemistry on an uncertain thermal structure.
+
+\paragraph{Not included.} The highest stages C$^{2+}$ and O$^{2+}$ are not photoionized further (at 47.9 and 54.9\,eV). The line cooling of C and O, and the excited hydrogen H($n=2$) of Balmer-driven escape \citep{garciamunoz2019}, are not in the networks, and all cooling lines are taken to be optically thin. Where no rate for D is published (charge transfer with He and He$^+$, Penning ionization), the rate for H is used.
+
+\paragraph{Checks.} \file{chemistry/tools/check\_templates.py} recomputes every rate coefficient, cross section and cooling coefficient in the rate tables of the files from the original data files, independently of the \file{.chem} files, in 57 checks:
+\begin{itemize}[leftmargin=*]
+    \item the H/He columns of every template equal those of the H/He network alone;
+    \item the fits of Badnell, Voronov and Kingdon \& Ferland and the Ca$^+$ rates agree with their sources to better than $10^{-7}$;
+    \item the D--H charge transfer is within 5\,\% of the rates of \citet{savin2002}, Table~1 (the accuracy of his fit), and the O--H charge transfer within 5\,\% of an independent fit to the tables of \citet{stancil1999} above 3000\,K;
+    \item the line cooling is within 4\,\% of the CHIANTI collision strengths over 3000--30\,000\,K;
+    \item the cross sections of every absorber in every bin equal those of an independent port of \texttt{phfit2} to $10^{-9}$.
+\end{itemize}
+The script needs the original data files, which are not distributed (\file{chemistry/README.txt} says where to find them), and the rate tables that TULIP writes for the templates. The problem \file{Problems/chemistry\_slab} then runs each file in the solver: a closed box of gas, neutral at the start and lit from one side, evolved to $2\times10^5$\,s. In these runs every element is conserved to $6\times10^{-14}$ or better, and no floor or repair acts. With the quiet Sun, every ionization stage that holds at least $10^{-3}$ of its element is within 0.3\,\% of the photochemical equilibrium of the same cell in the lit half of the box, including the cell at the lit wall. Deeper in, the deviation grows smoothly to its largest value at the dark wall: about 1\,\% for H$^+$, D$^+$, O$^+$, C$^{2+}$, Mg$^{2+}$ and Ca$^{2+}$, 2.2\,\% for He$^+$ and 4.8\,\% for the rare He$^{2+}$. These numbers change by less than 0.01\,\% between CFL numbers of 0.4 and 0.1, and the deuterium file shows the same deviation over the same depth on twice the resolution. The deviation is therefore a property of the converged solution in the optically thick half, where slowly reacting and rare stages are away from local equilibrium, and not a numerical layer. With the brighter, harder spectrum of WASP-107 the box stays hotter and more ionized, and every stage is within 0.02\,\% of its equilibrium in every cell. The README of the problem gives the details.

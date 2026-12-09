@@ -1,0 +1,131 @@
+\chapter{Output and Post-Processing}
+\label{ch:output}
+
+\section{Plotfiles}
+\label{sec:plotvars}
+Each output of a run is an AMReX plotfile \citep{zhang2019amrex,zhang2021amrex}. A plotfile is a directory named after the prefix \key{tulip.plot\_file} plus a number of at least five digits (\file{plt00100} with the default prefix; Section~\ref{sec:output_keys} explains the numbering). It holds a text file \file{Header}, which describes the mesh and lists the variables, and one directory \file{Level\_<l>} per refinement level with the cell-centred data of that level, box by box. VisIt \citep{childs2012}, ParaView \citep{ahrens2005} and yt \citep{turk2011} open plotfiles directly. VisIt can also open \file{plots.visit}, which the run keeps up to date with the list of its plotfiles, and step through the whole series. For your own scripts, the Python module \file{tupy.py} reads plotfiles into NumPy arrays (Section~\ref{sec:tupy}). All values are in code units (Section~\ref{sec:units}).
+
+Which variables a plotfile contains depends on \key{tulip.plot\_primitives\_only} and on the physics of the run (Table~\ref{tab:plotvars}). With the default, \key{tulip.plot\_primitives\_only = 1}, each species contributes its density, velocity and pressure. This is the smallest set from which the whole state can be rebuilt, so it is all that a restart needs. With \key{tulip.plot\_primitives\_only = 0}, each species contributes its conserved variables (density, momentum density, energy density) instead, together with its pressure and temperature, and the electron density is written as well. The files are larger, but nothing has to be recomputed during the analysis. A run can restart from either kind.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The variables of a plotfile. \code{<s>} stands for the name of each species, in the order in which the problem declared them; $d_s$ is the number of particles per heavy particle that share the temperature of species $s$ (Section~\ref{sec:modules_overview}).}
+\label{tab:plotvars}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Variable & Meaning \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{For every species, with \key{tulip.plot\_primitives\_only = 1} (the default)}} \\
+\code{<s>\_rho} & mass density $\rho_s$ \\
+\code{<s>\_vx}, \code{<s>\_vy}, \code{<s>\_vz} & velocity $\mathbf u_s$ \\
+\code{<s>\_pres} & pressure $p_s$ \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{For every species, with \key{tulip.plot\_primitives\_only = 0}}} \\
+\code{<s>\_rho} & mass density $\rho_s$ \\
+\code{<s>\_mx}, \code{<s>\_my}, \code{<s>\_mz} & momentum density $\rho_s\mathbf u_s$ \\
+\code{<s>\_energy\_hydro} & energy density $E_s$ of the fluid, kinetic plus thermal; the magnetic energy is not included \\
+\code{<s>\_pres} & pressure $p_s$ \\
+\code{<s>\_temp} & temperature $T_s=p_sm_s/(d_s\rho_s)$ \\
+\code{<s>\_eint} & only with \key{tulip.dual\_energy = 1}: the internal energy density that the dual-energy scheme advances (Section~\ref{sec:dual_energy}); a restart reads it back \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Always}} \\
+\code{Bx}, \code{By}, \code{Bz} & magnetic field; with a background field, the total field $\mathbf B_0+\mathbf B_1$ (Section~\ref{sec:background}) \\
+\code{psi} & the scalar $\psi$ of the divergence cleaning (Section~\ref{sec:induction}) \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Electrons}} \\
+\code{n\_e} & with \key{tulip.plot\_primitives\_only = 0}: electron density $n_e=\sum_sZ_sn_s$ \\
+\code{p\_e} & with evolved electrons: electron pressure $p_e$; a restart of such a run needs it \\
+\code{T\_e} & with evolved electrons and \key{tulip.plot\_primitives\_only = 0}: electron temperature $T_e=p_e/n_e$ \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{With photoionization} (Section~\ref{sec:photo})} \\
+\code{rad\_flux} & photon flux entering the cell, summed over all bins \\
+\code{rad\_heating} & photoheating rate, energy per unit volume and time \\
+\code{rad\_ionization} & photoionizations per unit volume and time, primary and secondary together \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{With \key{tulip.glm\_energy = conserved}} (Section~\ref{sec:energy})} \\
+\code{cleaning\_energy} & the energy density $\psi^2/(2c_h^2)$ stored in the cleaning field \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The radiation variables are not stored by the run: they are computed from the state at the moment of the output, with the same transport and rates that the stiff step uses. Temperatures are in energy units, so a code temperature times $T_0$ is the temperature in kelvin (Section~\ref{sec:tupy_units}).
+
+Where a level is covered by a finer one, its cells hold the average of the finer cells above them; the state is averaged down this way at the end of every step. Each level is therefore a complete, lower-resolution view of the whole domain. Cells inside an immersed body are the exception: every level resets them to the body state on its own.
+
+\section{Reading plotfiles with \texttt{tupy.py}}
+\label{sec:tupy}
+\file{postprocessing/tupy.py} is a single Python file that needs nothing but NumPy. Copy it next to your analysis script (or add \file{postprocessing/} to \code{PYTHONPATH}) and import it:
+\begin{lstlisting}[language=Python]
+import tupy
+
+pf = tupy.load("plt00100")       # reads only the headers
+print(pf)                        # a one-line summary of the plotfile
+print(pf.fields)                 # the variable names
+\end{lstlisting}
+Loading is cheap, because the data are read only when you ask for them.
+
+\paragraph{Uniform arrays.} The call \code{pf.get(field, level=None, region=None)} returns a NumPy array on the uniform grid of one level, over the whole domain or over a region of it:
+\begin{lstlisting}[language=Python]
+# the whole domain, at the finest level in the file
+rho = pf.get("H+_rho")
+# the whole domain, at the resolution of level 0
+rho0 = pf.get("H+_rho", level=0)
+# a part of the domain at level 3, and the cell centres of that part
+sub = pf.get("H+_rho", level=3, region=[(-2, 2), (-1, 1)])
+x, y = pf.coords(level=3, region=[(-2, 2), (-1, 1)])
+# several variables at once: a dict of arrays
+d = pf.get(["H+_rho", "H_rho", "Bz"], level=2)
+\end{lstlisting}
+The array has the cell size of \code{level}. Where that level exists, its own values are used. Elsewhere each cell takes the value of the finest coarser level that covers it, copied unchanged into all the cells of \code{level} that the coarse cell contains (there is no interpolation). Levels finer than \code{level} are never read, so a coarse view of a large run is quick to get. \code{level} runs from 0 to \code{pf.finest\_level}; \code{None} or \code{-1} means the finest level.
+
+The \code{region} is a list with one entry per direction. An entry is \code{None} for the whole extent, a pair \code{(lo, hi)} for all the cells that overlap that interval, or a single number for the one layer of cells that contains it, in which case that direction is dropped from the result. A 2D slice of a 3D run is therefore
+\begin{lstlisting}[language=Python]
+bz = pf.get("Bz", level=2, region=[None, None, 0.0])    # the plane z = 0, a 2D array
+x, y = pf.coords(level=2, region=[None, None, 0.0])
+\end{lstlisting}
+and a 1D profile along $x$ is \code{pf.get("H\_rho", region=[None, 0.0, 0.0])}. Arrays are indexed \code{[i, j, k]} with \code{i} along $x$, the convention of \code{numpy.meshgrid(..., indexing="ij")}. To plot one with Matplotlib, transpose it: \code{pcolormesh(x\_edges, y\_edges, arr.T)} with the edges from \code{pf.edges(...)}, or \code{imshow(arr.T, origin="lower")}.
+
+\paragraph{Sums and integrals over the hierarchy.} An integral needs every part of the domain once, at the best resolution available there. \code{pf.leaves(fields, region=None)} returns exactly these cells, the ones not covered by a finer level, as flat arrays: the requested fields, the cell centres \code{x}, \code{y} (and \code{z}), the cell volume \code{dV} (an area in 2D, a length in 1D) and the \code{level} of each cell. A \code{region}, given here only as pairs \code{(lo, hi)} or \code{None}, keeps the cells whose centre lies inside it. The total mass of hydrogen, for instance, is
+\begin{lstlisting}[language=Python]
+c = pf.leaves(["H+_rho", "H_rho"])
+mass = ((c["H+_rho"] + c["H_rho"]) * c["dV"]).sum()
+\end{lstlisting}
+
+\paragraph{Reference.}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.38\textwidth}L@{}}
+\toprule
+Function or attribute & Returns \\
+\midrule
+\code{tupy.load(path)} & a \code{Plotfile} \\
+\code{tupy.series(pattern)} & the plotfile directories that match a glob pattern (or a list of paths), sorted by number \\
+\code{pf.fields}, \code{pf.species} & variable names; species names (from the variables \code{<s>\_rho}) \\
+\code{pf.dim}, \code{pf.time}, \code{pf.step} & dimension, simulation time, step number \\
+\code{pf.finest\_level}, \code{pf.ref\_ratio} & finest level in the file; refinement ratio between levels $l$ and $l+1$ \\
+\code{pf.domain\_lo}, \code{pf.domain\_hi}, \code{pf.domain\_cells[l]} & corners of the domain; number of cells that cover the whole domain at level $l$ \\
+\code{pf.dx(level)} & cell size of a level \\
+\code{pf.get(field, level, region)} & a uniform array (a dict for a list of fields) \\
+\code{pf.coords(level, region)}, \code{pf.edges(level, region)} & cell centres and cell edges of that array \\
+\code{pf.level\_map(level, region)} & the level each value of that array comes from \\
+\code{pf.leaves(fields, region, max\_level)} & the uncovered cells as flat arrays, with \code{x}, \code{y}, \code{z}, \code{dV}, \code{level} \\
+\code{pf.boxes(level)} & the physical extent of every box of a level \\
+\code{pf.patches(field, level)} & the stored data box by box, as (lo, hi, array) \\
+\code{tupy.read\_inputs(path)} & the keys of a deck or of \file{tulip\_used.inputs} as a dict \\
+\code{tupy.Units(L0, rho0, v0, m\_unit)} & the unit scales (below) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+From the shell, \code{python3 tupy.py plt00100} prints a summary of a plotfile: its time and step, the boxes and cell size of every level, and the variable names.
+
+\paragraph{Physical units.}
+\label{sec:tupy_units}
+\code{tupy.Units(L0, rho0, v0, m\_unit)} computes the unit scales of Section~\ref{sec:units} in CGS from the four that define them: the time \code{t0}, number density \code{n0}, pressure \code{P0}, energy per particle \code{e0}, temperature \code{T0} and magnetic field \code{B0}~$=\sqrt{4\pi P_0}$ (in gauss). A code value times the scale of its kind is the physical value. \code{Units.m\_u} and \code{Units.m\_p} hold the atomic mass unit and the proton mass in grams; \code{m\_unit} defaults to the atomic mass unit. For a problem whose mass unit is the proton mass:
+\begin{lstlisting}[language=Python]
+u = tupy.Units(L0=3.85e9, rho0=1.326e-10, v0=1.28e6, m_unit=tupy.Units.m_p)
+# neutral H, of mass 1 in code units: T = p m / rho
+T_kelvin = u.T0 * pf.get("H_pres") / pf.get("H_rho")
+B_gauss = u.B0 * pf.get("Bz")
+\end{lstlisting}
+The four scales are the ones that the problem's \code{ProblemCodeUnits} returns. If the problem reads them from its deck, a script can take them from there: \code{tupy.read\_inputs()} reads the file \file{tulip\_used.inputs} that every run writes (Section~\ref{sec:used_inputs}), or any deck, into a dictionary of keys and values.

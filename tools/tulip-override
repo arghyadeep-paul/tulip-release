@@ -1,0 +1,26 @@
+#!/bin/sh
+# Copies a core file into a problem directory so that the copy is compiled instead of the core version, and records the version
+# of the core file that the copy was made from (the build warns when the core file changes later).
+#
+#   tools/tulip-override <core file, relative to the Tulip root> [problem directory]
+#
+# Examples (run from a problem directory, or give it as the second argument):
+#   ../../tools/tulip-override src/Numerics/SolverBoundaries.cpp       -> ./SolverBoundaries.cpp
+#   ../../tools/tulip-override src/Physics/Sources/EnergyRouting.H        -> ./src/Physics/Sources/EnergyRouting.H
+# A .cpp of the core (main.cpp, or any .cpp under src/) is copied FLAT into the problem directory; every other file (headers) keeps its path under src/.
+set -e
+here=$(cd "$(dirname "$0")/.." && pwd)
+rel=$1; prob=${2:-.}
+[ -n "$rel" ] || { sed -n 2,12p "$0"; exit 2; }
+[ -f "$here/$rel" ] || { echo "tulip-override: no such file in the core: $rel"; exit 1; }
+prob=$(cd "$prob" && pwd)
+case "$rel" in
+    main.cpp|src/*.cpp|src/*/*.cpp|src/*/*/*.cpp) dest="$prob/$(basename "$rel")" ;;
+    *) dest="$prob/$rel" ;;
+esac
+[ ! -e "$dest" ] || { echo "tulip-override: $dest exists already"; exit 1; }
+mkdir -p "$(dirname "$dest")"
+cp "$here/$rel" "$dest"
+sum=$(cksum < "$here/$rel" | cut -d' ' -f1)
+echo "$rel $sum" >> "$prob/tulip_overrides.txt"
+echo "copied $rel to ${dest#$prob/} (core version recorded in tulip_overrides.txt)"

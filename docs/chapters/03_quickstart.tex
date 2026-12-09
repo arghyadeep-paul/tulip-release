@@ -1,0 +1,117 @@
+\chapter{Quick Start}
+\label{ch:quickstart}
+
+This chapter walks through a first session with TULIP: you build and run a magnetized shock tube, plot the result in Python, and create a problem directory of your own. It assumes that AMReX and SUNDIALS are installed as described in Chapter~\ref{ch:install}.
+
+\section{A first run}
+The directory \file{Problems/sod} holds the magnetized shock tube of \citet{brio1988}, a standard test of MHD codes. A single charged fluid with $\gamma=2$ fills the unit interval. At $x=0.5$ the density and the pressure drop and the transverse field $B_y$ changes sign, while the normal field $B_x=0.75$ is the same on both sides. Build and run the problem with
+\begin{lstlisting}[language=bash]
+cd Problems/sod
+make -j 8
+mpirun -np 2 ./tulip tulip.params
+\end{lstlisting}
+At start-up TULIP prints the configuration it has read and a table of the physics modules, which shows the modules that are on and the hooks each of them calls. After that it prints one line per time step:
+\begin{lstlisting}
+Step   452 | t = 9.9999e-02 | dt = 2.195e-04 | 100.0% | ref 0 | wall 0.00182 s
+Step   453 | t = 1.0000e-01 | dt = 7.229e-07 | 100.0% | ref 0 | wall 0.00181 s
+Tulip simulation completed successfully.
+\end{lstlisting}
+The fields are the step number, the time reached, the time step, the percentage of \key{stop\_time} reached, the finest refinement level present (\code{ref}) and the wall-clock time of the step. The last step is short because the run stops exactly at \key{stop\_time}. Problems with stiff chemistry print a few more fields, which Section~\ref{sec:step_line} explains.
+
+When the run has finished, the directory contains:
+\begin{itemize}
+    \item the plotfiles \file{plt\_sod00000} and \file{plt\_sod00453}, the initial and the final state, numbered by the step at which they were written;
+    \item \file{plots.visit}, the list of the plotfiles, which VisIt opens as a time series;
+    \item \file{tulip\_used.inputs}, every key of the run with the value it had, including the defaults that the deck did not set (Section~\ref{sec:used_inputs}).
+\end{itemize}
+
+The deck of this problem is short:
+\begin{lstlisting}[language=deck]
+stop_time = 0.1
+max_step  = 10000
+
+tulip.cfl              = 0.4
+tulip.limiter          = vanleer
+tulip.glm_alpha        = 0.1
+tulip.plot_int         = 1000
+tulip.plot_file        = plt_sod
+
+geometry.is_periodic = 0 1 0
+geometry.coord_sys   = 0
+geometry.prob_lo     = 0.0 0.0 0.0
+geometry.prob_hi     = 1.0 0.04 0.04
+
+amr.n_cell          = 400 16 1
+amr.max_level       = 0
+amr.blocking_factor = 8
+amr.max_grid_size   = 50
+\end{lstlisting}
+The run ends at \key{stop\_time} or after \key{max\_step} steps, whichever comes first. Keys that start with \code{tulip.} set the solver: here the Courant number, the slope limiter, the damping of the divergence cleaning and the output. Keys that start with \code{geometry.} and \code{amr.} describe the domain and the grid; AMReX reads them. Since \key{tulip.plot\_int} is larger than the number of steps, only the initial and the final state are written.
+
+This deck spells out every key in full. The same keys can also be grouped under section headers such as \code{[numerics]} or \code{[mesh]}, and most decks of the distribution are written that way (Section~\ref{sec:deck}). Any key can be changed on the command line, after the name of the deck, without editing the file:
+\begin{lstlisting}[language=bash]
+mpirun -np 2 ./tulip tulip.params amr.n_cell="800 16 1" tulip.limiter=mc \
+       stop_time=0.05
+\end{lstlisting}
+
+\section{Reading the output}
+TULIP writes the plotfiles of AMReX, which VisIt, ParaView and yt open directly. For your own analysis, the reader \file{postprocessing/tupy.py} loads a plotfile into NumPy arrays; it needs nothing besides NumPy (Chapter~\ref{ch:output}). Copy the file next to your script, or add its directory to \code{PYTHONPATH}. The following script plots the density and $B_y$ along $x$ at the end of the run:
+\begin{lstlisting}[language=Python]
+import tupy
+import matplotlib.pyplot as plt
+
+pf = tupy.load("plt_sod00453")
+print(pf)                  # time, step, levels and domain size of the plotfile
+print(pf.fields)           # the names of the variables
+cut = [None, 0.02]         # all of x, at the row of cells that contains y = 0.02
+x, = pf.coords(region=cut)
+rho = pf.get("plasma_rho", region=cut)
+By = pf.get("By", region=cut)
+
+fig, ax = plt.subplots(2, 1, sharex=True)
+ax[0].plot(x, rho); ax[0].set_ylabel("density")
+ax[1].plot(x, By);  ax[1].set_ylabel("$B_y$"); ax[1].set_xlabel("$x$")
+fig.savefig("brio_wu.png")
+\end{lstlisting}
+A region holds one entry per direction: \code{None} keeps the whole direction and a number keeps the single row of cells that contains it. \code{pf.coords} returns one array of cell centres for every direction that is kept, so here it returns only $x$.
+
+By default a plotfile holds, for every species, the density, the three velocity components and the pressure, named \code{<species>\_rho}, \code{\_vx}, \code{\_vy}, \code{\_vz} and \code{\_pres}. The species of this problem is called \code{plasma}. Then come the magnetic field \code{Bx}, \code{By}, \code{Bz} and the potential \code{psi} of the divergence cleaning. Some modules add variables of their own, for example the electron pressure \code{p\_e} when the electrons are evolved, or the radiation flux, heating and ionization rates when photoionization is on. Section~\ref{sec:plotvars} lists them all. To see what a plotfile contains without writing a script, run \code{python3 tupy.py plt\_sod00453}.
+
+\section{Running in parallel and on a cluster}
+TULIP runs on any number of MPI ranks. Start it with \code{mpirun -np N ./tulip tulip.params}, or with \code{srun} on a cluster managed by Slurm. The grid is cut into boxes of at most \key{amr.max\_grid\_size} cells along each direction, and the boxes are shared out among the ranks. A rank without a box has nothing to do, so a run should have at least as many boxes as ranks. \code{./tulip tulip.params --grid-layout N} shows how the grid of a deck would be shared among $N$ ranks without running the problem (Section~\ref{sec:cmdline}).
+
+Every rank writes its own part of a plotfile, and at most \key{tulip.plot\_nfiles} files (default 64) are written at the same time. Some cluster file systems handle many simultaneous writers badly. On those, \key{tulip.only\_rank0\_io = 1} collects the data on rank 0, which then writes the whole plotfile alone: the output takes longer, but the file system sees a single writer (Section~\ref{sec:output_keys}).
+
+\section{Creating a new problem}
+\label{sec:new_problem_quick}
+The script \file{tools/tulip-new} writes a new problem directory that builds and runs as it is:
+\begin{lstlisting}[language=bash]
+tools/tulip-new my_problem                       # 2D, two fluids: H+ and H
+tools/tulip-new my_mhd --single-fluid --dim 3    # one charged fluid: ideal MHD in 3D
+tools/tulip-new my_mix --species "He+:4:1,He:4:0,H+:1:1,H:1:0"
+cd Problems/my_problem
+make -j 8 && ./tulip --check tulip.params && mpirun -np 4 ./tulip tulip.params
+\end{lstlisting}
+Each species of \code{--species} is given as \code{name:mass:charge}, with the mass in units of the code mass unit and the charge in units of the elementary charge; a fourth field sets the adiabatic index, which is otherwise $5/3$. \code{--dir PATH} writes the problem somewhere other than \file{Problems/<name>}, and \code{--force} overwrites the generated files of an existing directory. The \code{--check} run reads the deck and builds the physics, then stops before any grid is made, so mistakes in the deck or in the hooks show up at once.
+
+The new directory holds the four files every problem needs: \file{GNUmakefile}, \file{physics.cpp}, \file{icbc.cpp} and \file{tulip.params}. As generated, the problem is a box with a shock-tube-like initial state and no extra physics. All optional features of the code are already written in \file{physics.cpp} and \file{icbc.cpp}, but commented out, in blocks that start with \code{// BEGIN <feature>} and end with \code{// END <feature>}. A feature usually needs several blocks: one that switches it on, one that declares its deck parameters, and its hooks. To use a feature, uncomment every block with its name. The features are
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Feature & What it adds \\
+\midrule
+\code{collisions} & momentum and heat exchange between the species \\
+\code{cooling} & optically thin radiative cooling \\
+\code{reactions} & a reaction network, written as text \\
+\code{photoionization} & a beam that enters at the lower $x$ boundary and ionizes H \\
+\code{electrons\_evolved} & an electron pressure of its own and the ambipolar electric field \\
+\code{electrons\_equal} & electrons at the temperature of the ions; each charged fluid carries its electrons \\
+\code{obstacle} & a solid body inside the domain \\
+\code{body\_force} & gravity or another external force \\
+\code{custom\_source} & a source term of your own \\
+\code{custom\_engine} & a physics engine of your own, switched on by name \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The two electron models exclude each other, so uncomment at most one of them. Chapter~\ref{ch:problem} explains every file and every hook, and \file{Problems/template\_problem} is a complete example with the same structure.

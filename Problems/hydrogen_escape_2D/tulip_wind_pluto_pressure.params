@@ -1,0 +1,123 @@
+# ==============================================================================
+# Tulip Simulation Parameters: 2D Exoplanet Aeronomy Benchmark, wind pressure as in the PLUTO data (no electron pressure)
+# ==============================================================================
+
+[geometry]
+# The domain and the resolution of the PLUTO run of Gillet et al. (2025): [-20, 20]^2 (pluto_data/grid.out: 2000 + 1000 + 2000 cells
+# per axis, dx = 0.002 for |x| <= 1, then a geometric stretching dx(|x|) = 0.002 + 1.2947e-3 (|x| - 1): 0.0033 at 2, 0.0072 at 5,
+# 0.0137 at 10, 0.0266 at 20). The boundaries are those of its init.c: the wind enters at x_min, the other sides are outflow with
+# the normal velocity set to zero if it would enter (diode). The planet sits on a cell face, as in PLUTO.
+# Base cell 0.03125 (1280^2) and 3 levels of ratio 2: 0.0156, 0.0078, 0.0039 (PLUTO's inner cell, 0.002, would be a 4th level at
+# about 1.6x the cost). The tagger (icbc.cpp, pluto_match) gives every cell the level nearest to the PLUTO cell on the axis at its
+# radius (pluto_match_tol = 1.41): 0.0039 up to r = 3.7 (PLUTO: 0.002 at the surface, 0.0026 at 1.5, 0.0039 at 2.5), 0.0078 up to 8.0,
+# 0.0156 up to 16, 0.03125 beyond. The PLUTO grid is a tensor product, so on the diagonal its cells are finer than on the axis
+# (h(r / sqrt 2)); TULIP's isotropic cells match the axis value. About 1e7 cells (PLUTO: 2.5e7).
+prob_lo         = -20.0 -20.0
+prob_hi         =  20.0  20.0
+is_periodic     =  0      0
+
+[mesh]
+n_cell          = 1280 1280  # base cell 40/1280 = 0.03125
+max_level       = 4          # finest cell 0.03125 / 16 = 0.00195 (PLUTO's inner cell is 0.002)
+ref_ratio       = 2 2 2 2
+blocking_factor = 8
+max_grid_size   = 32          # ~5 boxes per rank on the finest level at 1024 ranks
+n_error_buf     = 4
+regrid_int      = 20
+
+[time]
+cfl             = 0.4
+stop_time       = 50.0       # the level schedule below ends at 50 t0 (PLUTO's data.0109 is at t = 109)
+max_step        = 1000000
+
+[numerics]
+ode_optimise   = 1          # 1: before CVODE a cell takes one explicit Heun-Euler step if its error estimate is below the CVODE tolerances (accepted cells skip CVODE; default 1)
+cvode_rtol      = 1.0e-5     # CVODE relative tolerance (default 1e-6; 1e-5 changes the ion density by ~4e-4 and saves ~17% run time)
+energy_correction = all      # conserve the total energy in every cell (default 'shocks' corrects only at compressive shocks)
+radiation_once_per_step = 1   # subcycling: photon transport at the stiff half steps of level 0 only, i.e. at every coarse step (2 solves per coarse step instead of 2(2^4-1) = 30 with 4 levels); finer levels reuse the incident fluxes (tulip.radiation_interval would solve less often: not used)
+level_schedule = 0 0  15 1  35 2  42 3  43 4   # t0 L0 t1 L1 ...: from t = 0 only the base level (0.03125), from 15 t0 level 1 (0.0156), from 35 level 2 (0.0078), from 42 level 3 (0.0039), from 43 the finest, level 4 (0.00195): the flow develops on coarse levels and the expensive cells only run for the last 8 t0 (about 14 days on 1024 cores, estimated); delete the line for all levels from the start
+
+[boundary]
+# Gillet et al. (2025), Sect. 2.3: the stellar wind enters at x_min; the other edges have zero gradient for rho, P, x_HI
+# and for the velocity if the flow leaves the box ('diode': zero normal velocity if it would enter).
+# In the corotating frame the wind also crosses y_max (v_y = v_w y/r - Omega (x + a): -6 ... -9 at y = +20, about +2 ... -7 at
+# y = +60, depending on x): the gas that enters gets the wind state (GilletSetup.H, ProblemUserBoundary) ('open_inflow'),
+# where the flow leaves it passes out with zero gradient.
+xlo             = userdef
+xhi             = diode
+ylo             = diode
+yhi             = diode        # as Gillet et al. (2025, Sect. 2.3): zero gradient, inflowing normal velocity set to zero (the wind enters only at x_min)
+
+[obstacle]
+type            = dirichlet
+
+[io]
+plot_dt         = 1.0        # plotfile every 1.0 code time unit (t0 = 3001.5 s); ~3 GB each at the finest stage (plot_int would be per step)
+plot_file       = plt_
+plot_primitives_only = true
+
+[chemistry]
+file                   = hydrogen.chem   # species, reactions, spectrum, photoionization, photoelectrons, cooling, collisions (with references)
+
+[problem]
+# ------------------------------------------------------------------------------
+# Gillet, Strugarek & Garcia Munoz (2025, A&A 696, A64), case M0.05 (Table 1).
+# Only PHYSICAL inputs are given here; the code units and every derived number (V0, t0, P0, T0, M*/Mp, a/Rp, Omega,
+# wind density, speed and pressure, planet pressure) are computed from them in GilletSetup.H and printed at start-up:
+#   L0 = Rp, rho0 = base density, V0 = sqrt(G Mp / Rp) = 1.2827e6 cm/s, t0 = 3001.5 s, P0 = 218.17 dyn/cm^2,
+#   T0 = 19932 K, M*/Mp = 20863, a/Rp = 174.85, Omega = sqrt(G M* / a^3) = 0.06247 (rotation about the star).
+# Electrons are not modelled: the H+ fluid carries its electron (pressure 2 n k T, physics.cpp).
+# ------------------------------------------------------------------------------
+
+# 1. Planet (Table 1 and Sect. 2.3)
+L0_cgs                 = 3.85e9     # [cm] Rp = 0.55 R_J (R_J = 7e9 cm); code length unit
+rho0_cgs               = 1.326e-10  # [g/cm^3] code density unit (the base density stated in Sect. 2.3; UNIT_DENSITY of the PLUTO run)
+planet_mass_MJ         = 0.05       # [M_J]
+planet_radius          = 1.0        # [Rp] radius of the inner boundary
+# Base of the atmosphere as in the PLUTO run of the paper (pluto.ini, init.c; GilletSetup.H): the region r <= Rp is reset at
+# every step to rho = 0.15 rho0 exp[20 (Rp/r - 1)] (constant below 0.7 Rp), neutral, 1100 K: 2.0e-11 g/cm^3 and 1.8 microbar
+# at Rp, as in the data and in Fig. 3. Sect. 2.3 states 1.326e-10 g/cm^3 and 12 microbar instead (planet_base_density = 1).
+planet_base_density    = 0.15       # [rho0] RHO_O of pluto.ini
+planet_T_K             = 1100.0     # [K] Sect. 2.3 (T_PLANET of pluto.ini)
+planet_core_radius     = 0.7        # [Rp] init.c of the PLUTO run
+r_soft                 = 0.05       # [Rp] softening of the planet's point mass (inside the planet only)
+
+# 2. Star and orbit (Sect. 2.3; the paper prints M* = 1.98e30 g, a typo for one solar mass)
+star_mass_g            = 1.98e33    # [g]
+orbit_AU               = 0.045      # [AU]
+
+# 3. Stellar wind (Sect. 2.2): 50 x 2e-14 Msun/yr, 400 km/s, 1.5e6 K, fully ionized, radial from the star; the density
+#    rho_w = Mdot / (4 pi r^2 v_w) and the rotating-frame velocity are evaluated at every point of the inflow face
+wind_mdot_msun_yr      = 1.0e-12    # [Msun/yr]
+wind_speed_kms         = 400.0      # [km/s]
+wind_T_K               = 1.5e6      # [K]
+# Wind pressure = wind_pressure_factor rho T_w (code units). 2 (default of the problem, tulip.params): ions + electrons,
+# p = 2 n k T_w. 1 (this deck): p = n k T_w, the wind pressure found in the PLUTO data of Gillet et al. (2025, data.0109.dbl:
+# p/rho = T_w/T0 at the inflow, no electron pressure); the wind is then a 7.5e5 K gas under the 2 n k T of the H+ fluid,
+# Mach number ~2.8 instead of ~2.0. Everything else is identical to tulip.params.
+wind_pressure_factor   = 1.0
+
+# 4. Initial state (the paper starts from its converged 1D solution; here an approximate hydrostatic atmosphere
+#    blended into the wind, which relaxes during the run)
+exp_decay_factor       = 20.0       # barometric profile exp[20 (Rp/r - 1)] (ALPHA_RHO of pluto.ini), also inside the planet
+r_wind_cutoff          = 3.5        # [Rp] inner radius of the smooth blend to the stellar wind
+
+# 5. Microphysics (Gillet et al. 2023): SOLID spectrum, cross sections and photoelectron fits in physics.cpp
+
+# 6. AMR refinement: geometric, matched to the PLUTO grid (icbc.cpp, pluto_match); the gradient triggers are off (they would
+#    refine beyond PLUTO) and amr_extra_levels is ignored
+pluto_match            = 0
+# radius tagger: level l+1 covers r <= shell_radius_l. PLUTO's cell (0.002 + 1.2947e-3 (r - 1), grid.out) is matched (within 1.41)
+# only for r <= 4: level 4 (0.00195) to r = 1.6, level 3 (0.0039) to 3.7, level 2 (0.0078) and level 1 (0.0156) to the cut at r = 4.
+# Nothing is refined outside r = 4. Levels open with level_schedule, so the disc r <= 4 is refined further as time goes on.
+shell_radius_0         = 4.0
+shell_radius_1         = 4.0
+shell_radius_2         = 3.7
+shell_radius_3         = 1.6
+pluto_match_base_dx    = 0.03125    # = the base cell of [mesh]
+pluto_match_dx_inner   = 0.002      # PLUTO cell for |x| <= 1 (grid.out)
+pluto_match_stretch    = 1.2947097588988932e-3   # q - 1 of PLUTO's 2000 geometric cells from 1 to 20 (grid.out)
+pluto_match_tol        = 1.41       # nearest power of 2: a cell up to 1.41x PLUTO's is accepted (1.0001 = never coarser, ~2.4x more work)
+pluto_match_r_inner    = 0.9        # no refinement inside the planet (state imposed by the obstacle)
+rho_tag_threshold      = 0.0
+T_tag_threshold        = 0.0

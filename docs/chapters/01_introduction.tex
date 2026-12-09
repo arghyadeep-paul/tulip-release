@@ -1,0 +1,94 @@
+\chapter{Introduction}
+\label{ch:intro}
+
+TULIP is a finite-volume code for multi-fluid magnetohydrodynamics (MHD) on block-structured adaptive meshes. It models a gas composed of multiple fluid species, including neutral atoms and ions with different masses and charge states, treating each species as an independent fluid with its own density, velocity, and temperature. All charged species are coupled to a common magnetic field, while mass, momentum, and energy are exchanged between fluids through collisions, chemical reactions, and radiative processes. Depending on the species included, TULIP can describe different physical regimes: with a single charged fluid, it reduces to ideal MHD; with neutral fluids only, it solves the Euler equations of gas dynamics; and in its most general configuration, it describes a partially ionized plasma with a genrric composition.
+
+TULIP is written in C++ and built on two main libraries. AMReX \citep{zhang2019amrex,zhang2021amrex} provides the adaptive mesh infrastructure, parallel data management, and input/output capabilities, while SUNDIALS CVODE \citep{hindmarsh2005sundials,gardner2022sundials} is used to implicitly integrate fast local processes. The code has been designed from the ground up to study atmospheric escape from exoplanets and its interaction with the stellar wind and radiation. However, its numerical framework is not tied to this particular application: all problem-specific physics and configuration for its applications are contained within the corresponding problem directories, allowing the solver to be applied to a broad range of multi-fluid plasma problems.
+
+\section{Capabilities}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Fluids.} Up to 16 fluids by default, more with the build option \code{MAX\_SPECIES} (Section~\ref{sec:chem_limits}). A fluid is a neutral species or an ion of any mass and charge, with its own adiabatic index, and it carries five conserved variables: its mass density, its three momentum components and its energy, $(\rho_s,\rho_s\mathbf u_s,E_s)$.
+    \item \textbf{Magnetic field.} One field is shared by all charged fluids. Each ion fluid receives a share of the Lorentz force proportional to its charge density and neutrals are decoupled from the magnetic fields. Divergence errors are cleaned with the method of \citet{dedner2002}, and supports background field splitting \citep{tanaka1994} for strongly magnetized problems.
+    \item \textbf{Electrons.} The electron density follows from quasi-neutrality and the electrons move with the ions. A problem chooses one of three electron models: no electron pressure; electrons at the temperature of the charged fluids, whose pressure the charged fluids carry; or electrons with a temperature of their own, from an evolved electron entropy \citep{ressler2015}.
+    \item \textbf{Stiff local processes.} Processes much faster than the flow are integrated implicitly, cell by cell, with CVODE: collisions between the fluids, chemical reactions, photoionization and photoheating (with transport of the stellar photons along rays through the adaptive mesh), optically thin radiative cooling, heat exchange between the electrons and the other fluids, and source terms written by the user.
+    \item \textbf{Chemistry file.} The species, reactions, stellar spectrum, cross sections, photoelectron model, cooling and collision laws of a problem can be written, with their references, in a plain-text file instead of C++ (Chapter~\ref{ch:chemistry_file}). This helps with modularity and reuse of the same chemistry in multiple problems.
+    \item \textbf{Forces and boundaries.} Uniform gravity; body forces of any form, such as the gravity of a planet and its star or the centrifugal force of a rotating frame; the Coriolis force; absorbing layers at open boundaries \citep{israeli1981,colonius2004}; immersed bodies of any shape \citep{mittal2005}.
+    \item \textbf{Numerics.} A second-order unsplit finite-volume scheme, piecewise-linear reconstruction with a choice of three slope limiters \citep{vanleer1979}, HLL fluxes \citep{harten1983}, and two-stage strong-stability-preserving Runge-Kutta (SSPRK2) time stepping \citep{shu1988,gottlieb2001}. The stiff processes are split symmetrically around the fluid step \citep{strang1968}. Without external forces, the fluxes conserve mass and momentum to round-off across refinement levels; the total energy is conserved to round-off wherever the energy correction is applied (everywhere with \key{tulip.energy\_correction = all}; Section~\ref{sec:energy}).
+    \item \textbf{Adaptive mesh refinement} in 1D, 2D and 3D builds. Levels advance with their own time steps \citep{berger1989} or with one common step, and the fluxes are corrected at level boundaries so that the levels exchange mass, momentum and energy conservatively.
+    \item \textbf{Parallel execution} with MPI. GPU builds go through AMReX (CUDA, HIP, SYCL); the fluxes, updates and ray transport run on the device, the stiff integration on the host (Section~\ref{sec:gpu}). Stiff integration on GPUs is under development.
+    \item \textbf{Output.} AMReX plotfiles, which VisIt, ParaView and yt can read. The Python module \file{postprocessing/tupy.py}, a single file that needs only NumPy, reads any variable of a plotfile at any refinement level and over any part of the domain into NumPy arrays (Chapter~\ref{ch:output}) and can be used for analysis with python.
+\end{itemize}
+
+\section{How TULIP is organized}
+\label{sec:organization}
+TULIP is split into a solver and problems. The solver, in \file{src/}, contains the numerical methods and the conservation rules. A \emph{problem} supplies everything that is specific to one physical situation: its species, its initial and boundary states, the shape of its immersed bodies, its collision and reaction rates, and so on. It does so through functions with fixed names and signatures, called \emph{hooks} (Figure~\ref{fig:architecture}), and optionally through a chemistry file. Each problem lives in its own directory under \file{Problems/} and is compiled together with the solver into an executable of its own. Which physics modules are active is decided in the problem's code and fixed for that executable; the numerical options and the parameters of the problem are read when the run starts from a parameter file, the \emph{deck}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=6mm and 10mm]
+\node[blkC, text width=4.6cm] (prob) {\textbf{Problem directory}\\[2pt]\footnotesize\file{physics.cpp}: species, modules, rates\\\file{icbc.cpp}: initial and boundary states\\\file{tulip.params}: the deck\\a chemistry file (optional)};
+\node[blkA, right=1.9cm of prob, text width=4.6cm] (solver) {\textbf{Solver} (\file{src/})\\[2pt]\footnotesize time stepping, fluxes, adaptive mesh,\\stiff integration, output};
+\node[blkD, below=of solver, text width=4.6cm] (libs) {\textbf{Libraries}\\[2pt]\footnotesize AMReX (mesh, MPI, input/output)\\SUNDIALS CVODE (stiff equations)};
+\node[blkB, below=of prob, text width=4.6cm] (out) {\textbf{Output}\\[2pt]\footnotesize plotfiles, run log, \file{tulip\_used.inputs}};
+\draw[arr] (prob.east) -- node[lab, above]{hooks} node[lab, below]{deck, file} (solver.west);
+\draw[arr] (solver.south) -- (libs.north);
+\draw[arr] (solver.south west) -- (out.north east);
+\end{tikzpicture}
+\caption{Division of labour between a problem and the solver. The hooks are compiled into the executable; the deck and the chemistry file are read when the run starts.}
+\label{fig:architecture}
+\end{figure}
+
+\section{The directory structure}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\ttfamily}lL@{}}
+\toprule
+\normalfont Directory or file & Content \\
+\midrule
+src/ & the solver: \file{Core/} (state, parameters, hook interface, units), \file{Numerics/} (time stepping, Riemann solvers, stiff integration, boundaries, output), \file{Physics/} (equation of state, electron closure, chemistry, radiation, source terms) \\
+main.cpp & the program's entry point \\
+make/ & the build system (\file{Tulip.mak}) \\
+Problems/ & example problems and the template of a new problem (Chapter~\ref{ch:examples}) \\
+chemistry/ & template chemistry files and the tools that produced their data (Section~\ref{sec:chem_templates}) \\
+tools/ & \file{tulip-new}, which creates a problem directory, and \file{tulip-override}, which copies a solver file into a problem so that the problem can modify it (Section~\ref{sec:overrides}) \\
+tests/ & unit tests, deck checks, regression and scaffold tests (Chapter~\ref{ch:testing}) \\
+postprocessing/ & \file{tupy.py}, the plotfile reader (Chapter~\ref{ch:output}) \\
+docs/ & this guide \\
+LICENSE, CITATION.cff & the license and the reference to cite \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Where to start}
+Chapter~\ref{ch:install} installs TULIP and Chapter~\ref{ch:quickstart} runs a first problem. Chapter~\ref{ch:problem} shows how to write a problem of your own and Chapter~\ref{ch:runtime} how to run it. The equations that TULIP solves are in Chapter~\ref{ch:model}, the physics modules in Chapter~\ref{ch:physics}, and the chemistry file, the easiest way to give a problem its microphysics, in Chapter~\ref{ch:chemistry_file}. The numerical methods follow in Chapters~\ref{ch:numerics} to~\ref{ch:trace_dual}, the output in Chapter~\ref{ch:output}, and the examples and tests in Chapters~\ref{ch:examples} and~\ref{ch:testing}. Appendix~\ref{app:params} lists every run-time key, Appendix~\ref{app:hooks} every hook, and Appendix~\ref{app:implementation} the details of the implementation.
+
+\section{Conventions of this guide}
+\begin{itemize}[leftmargin=*]
+    \item Equations are written in the dimensionless code units of the solver (Section~\ref{sec:units}): Boltzmann's constant is $k_B=1$, a temperature is an energy per particle ($T=p/n$), and the magnetic field is normalized so that its energy density is $B^2/2$.
+    \item Names in typewriter type are files, functions or deck keys, and can be searched for in the source tree. Deck keys are given with their full name, for example \key{tulip.cfl}; Section~\ref{sec:deck} explains how the sections of a deck map to these names.
+    \item Paths are relative to the top directory of TULIP unless stated otherwise.
+\end{itemize}
+
+\section{Citing TULIP and license}
+\label{sec:citing}
+TULIP is distributed under the BSD 3-Clause license (file \file{LICENSE}): it may be used, modified and redistributed, in source or binary form, provided that the copyright notice and the license text are kept. If TULIP contributes to a publication, please cite the code paper given in \file{CITATION.cff}, and the libraries it is built on, AMReX \citep{zhang2019amrex} and SUNDIALS \citep{hindmarsh2005sundials,gardner2022sundials}.
+
+\paragraph{Citing a chemistry.} The chemistry of a problem (its chemistry file, Chapter~\ref{ch:chemistry_file}) is the work of the authors whose data it collects. A publication that uses one of the chemistries distributed with TULIP, as it is or as the starting point of a new one, should also cite the papers of Table~\ref{tab:cite_chemistry}.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Papers to cite for the chemistries distributed with TULIP.}
+\label{tab:cite_chemistry}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.20\textwidth}>{\raggedright\arraybackslash}p{0.36\textwidth}>{\raggedright\arraybackslash}p{0.38\textwidth}@{}}
+\toprule
+Chemistry & Chemistry file & Cite \\
+\midrule
+Hydrogen (H, H$^+$) & \file{Problems/\allowbreak hydrogen\_escape\_2D/\allowbreak hydrogen.chem}, \file{Problems/\allowbreak hydrogen\_escape\_2D\_ambipolar/\allowbreak hydrogen\_ambipolar.chem} & \citet{gillet2023}: network, SOLID spectrum, photoelectron heating and secondary ionizations; \citet{gillet2025}: the planet and the set-up of case M0.05 \\
+Hydrogen--helium (H, H$^+$, He, He($2^3$S), He$^+$, He$^{2+}$) & \file{chemistry/\allowbreak hhe\_wasp107b.chem} & \citet{falorca2026}: reaction network, cooling and the four stellar bins \\
+Hydrogen--helium with D, with C and O, or with Mg and Ca & \file{hhe\_deuterium.chem},\newline \file{hhe\_carbon\_oxygen.chem},\newline \file{hhe\_magnesium\_calcium.chem},\newline all three in \file{chemistry/} & \citet{falorca2026} for the hydrogen--helium part; the data of the added elements are cited block by block (Section~\ref{ch:chemistry_networks:sources}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Each block of a chemistry file names the source of its data in its key \texttt{ref}, and TULIP prints these references when a run starts (Section~\ref{sec:chem_checks}). Data that a problem adds to these networks, such as the H$^+$--H collision law of \file{hydrogen.chem}, are cited from those keys.

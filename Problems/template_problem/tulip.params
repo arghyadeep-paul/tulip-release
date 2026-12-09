@@ -1,0 +1,55 @@
+# ==============================================================================
+# TULIP SIMULATION PARAMETER DECK
+# ==============================================================================
+
+[geometry]
+prob_lo = -1.0 -1.0
+prob_hi =  1.0  1.0
+is_periodic = 0 0
+
+[mesh]
+n_cell = 64 64
+max_level = 1
+ref_ratio = 2
+regrid_int = 4
+blocking_factor = 8
+max_grid_size = 64
+
+[time]
+cfl = 0.5
+max_step = 100
+stop_time = 1.0
+
+[numerics]
+ode_optimise   = 1          # 1: before CVODE a cell takes one explicit Heun-Euler step if its error estimate is below the CVODE tolerances (accepted cells skip CVODE; default 1)
+glm_alpha = 0.1
+
+[boundary]
+# Options: periodic, outflow (zero-gradient), userdef, reflective, absorbing
+xlo = outflow
+xhi = outflow
+ylo = outflow
+yhi = outflow
+
+[absorbing]
+# Active when config.has_absorbing_boundary = true (physics.cpp), absorbing.enable = 1, or a face is set to "absorbing"
+thickness = 0.2
+damping_rate = 10.0
+ramp_order = 2
+
+[io]
+plot_int = 10
+plot_file = plt_
+plot_primitives_only = 0
+
+[chemistry]
+# The chemistry file (species, reactions, spectrum, cooling, collisions with their references): see "Using the chemistry file"
+# at the top of physics.cpp before uncommenting
+# file = example.chem
+
+[problem]
+# Keys must be declared in ProblemDeclareParameters (physics.cpp); an unknown key is an error
+rho_0 = 1.0
+p_0 = 1.0
+B0 = 0.5
+amr_thresh = 0.15

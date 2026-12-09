@@ -1,0 +1,165 @@
+\documentclass[11pt,a4paper,openany]{book}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\captionsetup[table]{position=top}
+\usepackage{needspace}
+\usepackage{tabularx}
+\usepackage{xltabular}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\DisableLigatures[-]{encoding=T1,family=tt*}  % keep -- as two hyphens in code
+\usepackage[round,sort&compress]{natbib}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,decorations.pathreplacing}
+\usepackage[framemethod=TikZ]{mdframed}
+\usepackage{hyperref}
+
+\hypersetup{colorlinks=true, linkcolor=blue!60!black, citecolor=green!40!black, urlcolor=blue!60!black, pdftitle={TULIP User Guide}}
+
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\definecolor{codeframe}{rgb}{0.80,0.80,0.80}
+\definecolor{codecomment}{rgb}{0.25,0.45,0.25}
+\definecolor{codekw}{rgb}{0.10,0.20,0.60}
+\definecolor{codebreak}{rgb}{0.50,0.50,0.50}
+
+\lstset{
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\small,
+    commentstyle=\color{codecomment}\itshape,
+    keywordstyle=\color{codekw}\bfseries,
+    stringstyle=\color{black},
+    breaklines=true,
+    postbreak=\mbox{\textcolor{codebreak}{$\hookrightarrow$}\space},
+    columns=fullflexible,
+    keepspaces=true,
+    showstringspaces=false,
+    frame=single,
+    rulecolor=\color{codeframe},
+    xleftmargin=2pt,
+    xrightmargin=2pt,
+    aboveskip=8pt,
+    belowskip=8pt
+}
+\lstdefinelanguage{deck}{
+    morecomment=[l]{\#},
+    morecomment=[s][\color{codekw}\bfseries]{[}{]}
+}
+
+% Remarks and cautions
+\newmdenv[linecolor=blue!40!black,linewidth=0.6pt,leftline=true,topline=false,bottomline=false,rightline=false,
+          innerleftmargin=8pt,innertopmargin=2pt,innerbottommargin=2pt,skipabove=8pt,skipbelow=8pt]{notebox}
+\newmdenv[linecolor=red!60!black,linewidth=0.6pt,leftline=true,topline=false,bottomline=false,rightline=false,
+          innerleftmargin=8pt,innertopmargin=2pt,innerbottommargin=2pt,skipabove=8pt,skipbelow=8pt]{cautionbox}
+\newenvironment{note}{\begin{notebox}\noindent\textbf{Note.}\ }{\end{notebox}}
+\newenvironment{caution}{\begin{cautionbox}\noindent\textbf{Caution.}\ }{\end{cautionbox}}
+
+% Diagram styles (every arrow joins two named nodes)
+\tikzset{
+    blk/.style={draw, rounded corners=2pt, align=center, fill=white, inner sep=4pt, font=\small},
+    blkA/.style={blk, fill=blue!5},
+    blkB/.style={blk, fill=orange!8},
+    blkC/.style={blk, fill=green!6},
+    blkD/.style={blk, fill=gray!10},
+    arr/.style={-{Stealth[length=2.2mm]}, semithick},
+    lab/.style={font=\footnotesize, align=center}
+}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\key}[1]{\texttt{#1}}
+% a path may break after each slash
+\ExplSyntaxOn
+\NewDocumentCommand{\file}{m}
+  {
+    \tl_set:Nn \l_tmpa_tl {#1}
+    \tl_replace_all:Nnn \l_tmpa_tl {/} {/\allowbreak}
+    \texttt{\l_tmpa_tl}
+  }
+\ExplSyntaxOff
+\newcommand{\code}[1]{\texttt{#1}}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE,RO]{\small\thepage}
+\fancyhead[RE]{\small\textsc{TULIP User Guide}}
+\fancyhead[LO]{\small\nouppercase{\leftmark}}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\sloppy
+
+\raggedbottom
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+\makeatletter\setlength{\@fptop}{0pt}\setlength{\@fpbot}{0pt plus 1fil}\makeatother
+\begin{document}
+
+\frontmatter
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\Huge\bfseries TULIP\par}
+\vspace{0.6cm}
+{\Large Multi-fluid magnetohydrodynamics on adaptive meshes\par}
+\vspace{2cm}
+{\LARGE User Guide\par}
+\vspace{0.4cm}
+{\large Version 1.0\par}
+\vfill
+{\large Arghyadeep Paul\par}
+\vspace{0.4cm}
+{\normalsize \today\par}
+\end{titlepage}
+
+\chapter*{Preface}
+\addcontentsline{toc}{chapter}{Preface}
+
+TULIP has been developed with the PLUTO code \citep{mignone2007pluto} as an important source of inspiration, which I have used for nearly a decade, both in my early work and throughout my subsequent research. Naturally, several conventions in TULIP have been inspired by my experience with PLUTO, including the input-deck format, code modularity, compile-time options, and general organizational style. These influences reflect the value I have found in PLUTO's design and its emphasis on user-friendliness.\\
+
+Throughout the development of TULIP, I have sought to build on these ideas while making design choices suited to TULIP's particular objectives and intended applications. I gratefully acknowledge the PLUTO project and its contributors for the user-friendliness in its conventions, as well as for making such a valuable tool available to the computational physics community.\\
+
+I would also like to express my sincere gratitude to my colleagues Antoine Strugarek and Antonio García Muñoz at CEA Paris-Saclay, whose previous work, discussions, and guidance have greatly shaped my interest in and understanding of exoplanetary atmospheric escape and its numerical modelling. Their influence has played an important role in shaping the scientific motivations behind TULIP and its development as a code specifically designed to study atmospheric escape from exoplanets.\\
+
+\tableofcontents
+
+\mainmatter
+\include{chapters/01_introduction}
+\include{chapters/02_installation}
+\include{chapters/03_quickstart}
+\include{chapters/04_problem_setup}
+\include{chapters/05_runtime}
+\include{chapters/06_model}
+\include{chapters/07_physics_modules}
+\include{chapters/07b_chemistry_file}
+\include{chapters/07c_chemistry_networks}
+\include{chapters/08_numerics}
+\include{chapters/08b_force_split}
+\include{chapters/08c_trace_dual}
+\include{chapters/09_output}
+\include{chapters/10_examples}
+\include{chapters/11_testing}
+
+\appendix
+\include{chapters/A_parameters}
+\include{chapters/B_hooks}
+\include{chapters/C_implementation}
+
+\backmatter
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

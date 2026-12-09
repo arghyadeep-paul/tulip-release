@@ -1,0 +1,161 @@
+\chapter{Run-Time Parameters of the Solver}
+\label{app:params}
+
+This appendix lists every deck key that the solver reads, grouped by topic, with its default and a short description; the sections named in the descriptions give the details. \code{./tulip -{}-help-params} prints the same keys together with the \code{[problem]} keys of the problem it was built for (Section~\ref{sec:cmdline}), and the file \file{tulip\_used.inputs} records the values that a run actually used (Section~\ref{sec:used_inputs}).
+
+The keys are given with their full names. In a deck they are usually written without their prefix, in the section given below the heading of each table (Section~\ref{sec:deck}): \code{cfl = 0.3} in the section \code{[numerics]} sets the key \key{tulip.cfl}. A switch takes the value 0 (off) or 1 (on). A key that takes one value per direction, such as \key{amr.n\_cell}, takes as many values as the problem has dimensions.
+
+\newcommand{\paramtable}[1]{%
+  \par\noindent{\small\emph{#1}}\par\nopagebreak\smallskip}
+\newenvironment{params}{%
+  \small
+  \begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.37\textwidth}>{\raggedright\arraybackslash}p{0.15\textwidth}>{\raggedright\arraybackslash}p{0.42\textwidth}@{}}
+  \toprule Key & Default & Meaning \\ \midrule \endhead \bottomrule \endfoot}%
+  {\end{longtable}}
+
+\Needspace{15\baselineskip}
+\section{Run control}
+\paramtable{Deck section \code{[time]} or \code{[io]}.}
+\begin{params}
+\code{tulip.stop\_time} & 0.5 & simulation time at which the run ends, in code units (Section~\ref{sec:timestep}) \\
+\code{tulip.max\_step} & 100 & largest number of coarse steps; the run ends at whichever limit comes first \\
+\code{tulip.restart} & none & plotfile to continue from: its directory name, or \code{last} (also \code{latest}, \code{auto}) for the newest plotfile of the working directory (Section~\ref{sec:restart}) \\
+\code{tulip.restart\_embed} & 0 & 1: continue on a larger domain that contains the domain of the plotfile; the added cells take the state of the nearest old cell (Section~\ref{sec:restart}) \\
+\end{params}
+\noindent The keys \key{stop\_time}, \key{max\_step} and \key{restart} without a prefix are also read, and take precedence over the keys above. This makes it easy to change them on the command line: \code{./tulip deck.params stop\_time=2}.
+
+\Needspace{15\baselineskip}
+\section{Output}
+\paramtable{Deck section \code{[io]}. Section~\ref{sec:output_keys} explains the output, Chapter~\ref{ch:output} the plotfiles.}
+\begin{params}
+\code{tulip.plot\_dt} & see right & a plotfile every \code{plot\_dt} of simulation time. This is the default mode: if neither \code{plot\_dt} nor \code{plot\_int} is given, \code{plot\_dt} is a hundredth of \code{stop\_time} \\
+\code{tulip.plot\_int} & not set & a plotfile every \code{plot\_int} coarse steps instead (at least 1). Giving both intervals stops the run \\
+\code{tulip.plot\_file} & \code{plt} & prefix of the plotfile names \\
+\code{tulip.plot\_primitives\_only} & 1 & 1: density, velocity and pressure of each species; 0: also the conserved variables, temperatures and the electron density (Section~\ref{sec:plotvars}) \\
+\code{tulip.write\_plotfiles} & 1 & 0: no plotfile at all, not even the initial and the final one (for benchmarks; such a run cannot be restarted) \\
+\code{tulip.plot\_nfiles} & 64 & the data of a level go into at most this many files, written at the same time \\
+\code{tulip.only\_rank0\_io} & 0 & 1: rank 0 collects the data and writes all files alone \\
+\code{tulip.warnings} & 0 & 1: print the warnings of the positivity repairs, of the refills after the coarse--fine correction, of the reconstruction fallbacks and of the force split \\
+\code{tulip.verbose\_floors} & as \code{warnings} & 1: print a line for every repaired cell (Section~\ref{sec:floors}) \\
+\code{tulip.warnings\_file} & none & file to which the \code{[TULIP WARNING]} lines are appended; none: the standard output \\
+\end{params}
+\noindent\key{io.plot\_nfiles} and \key{io.only\_rank0\_io} are accepted as other names of \key{tulip.plot\_nfiles} and \key{tulip.only\_rank0\_io}.
+
+\Needspace{15\baselineskip}
+\section{Time step and fluid scheme}
+\paramtable{Deck section \code{[numerics]} (also \code{[time]} or \code{[mhd]}). Chapter~\ref{ch:numerics} describes the scheme.}
+\begin{params}
+\code{tulip.cfl} & 0.4; 0.3 in 3D & Courant number of the time step (Section~\ref{sec:timestep}) \\
+\code{tulip.subcycling} & 1 & 1: each level advances with its own time step; 0: one common step for all levels \\
+\code{tulip.limiter} & \code{vanleer} & slope limiter of the reconstruction: \code{vanleer}, \code{minmod} (the most robust) or \code{mc} (the least diffusive) \\
+\code{tulip.boundary\_slopes} & 0 & 1: second-order reconstruction in the cells next to \code{reflective} and \code{zero\_gradient} faces of the domain; 0: these cells are first order \\
+\code{tulip.glm\_alpha} & 0.1 & damping of the divergence-cleaning field $\psi$ (Section~\ref{sec:induction}) \\
+\code{tulip.glm\_energy} & \code{heat} & where the change of the field energy caused by the divergence cleaning goes: \code{heat}, \code{field} or \code{conserved} (Section~\ref{sec:energy}) \\
+\code{tulip.energy\_correction} & \code{shocks} & where the total energy corrects the energy of the fluids: \code{shocks}, \code{all}, or \code{off} (also \code{none}) (Section~\ref{sec:energy}) \\
+\code{tulip.energy\_correction\_eps} & 0.05 & threshold of the shock sensor of \code{energy\_correction = shocks}: the compression across a cell, as a fraction of the fast speed \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Several fluids: coupling and weakly ionized gas}
+\paramtable{Deck section \code{[numerics]}.}
+\begin{params}
+\code{tulip.gyro\_coupling} & 1 & implicit gyro coupling of the ion fluids; acts only with two or more charged fluids (Section~\ref{sec:gyro}) \\
+\code{tulip.ion\_inertial\_length} & 0 & ion inertial length of the unit system, $d_{i0}/L_0$, for the gyro coupling; 0 or less: the ideal limit (Section~\ref{sec:gyro}) \\
+\code{tulip.pressure\_split} & 1 & every fluid feels its mass share of the total pressure force in the fluid step, and the rest together with the collisions; needs two or more fluids and collisions (Section~\ref{sec:fs_rule}) \\
+\code{tulip.pressure\_split\_trace} & 0.01 & a fluid with less than this fraction of the mass of a cell gets a bounded form of its pressure force; 0 or less: never (Section~\ref{sec:fs_pressures}) \\
+\code{tulip.coupled\_dissipation} & 1 & the numerical diffusion of the composition is reduced for fluids that collisions hold together (Section~\ref{sec:fs_dissipation}) \\
+\code{tulip.cell\_trace} & 0 & a fluid with less than this fraction of the mass of a cell follows the rest of its charge class there; 0: off (Section~\ref{sec:cell_trace}) \\
+\code{tulip.lorentz\_split} & 0 & 1: the magnetic force acts on all fluids by mass in the fluid step, and the rest together with the collisions; for a weakly ionized gas (Section~\ref{sec:weakly_ionized}) \\
+\code{tulip.ambipolar\_sts} & 0 & 1, with \code{lorentz\_split}: the ambipolar diffusion is integrated by super time stepping (Section~\ref{sec:weakly_ionized}) \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Dual energy}
+\paramtable{Deck section \code{[numerics]}. Section~\ref{sec:dual_energy} explains the method.}
+\begin{params}
+\code{tulip.dual\_energy} & 0 & 1: every fluid also advances its internal energy, which gives the pressure where the total energy is almost all kinetic \\
+\code{tulip.dual\_energy\_select} & 0.001 & the advanced internal energy is used where the thermal energy is less than this fraction of the total energy \\
+\code{tulip.dual\_energy\_sync} & 0.1 & where the thermal energy is at least this fraction of the total energy, the advanced internal energy is reset to it \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Physics set in the deck}
+\paramtable{Deck section \code{[numerics]}, except the chemistry keys, which are written \code{file} and \code{table} in \code{[chemistry]}.}
+\begin{params}
+\code{tulip.chemistry\_file} & none & the chemistry file of the run, relative to the directory in which the run starts (Chapter~\ref{ch:chemistry_file}) \\
+\code{tulip.chemistry\_table} & none & a file to which the rate coefficients, cooling coefficients and cross sections of the chemistry file are written at start-up \\
+\code{tulip.gravity} & 0 0 0 & a uniform gravitational acceleration $g_x$ $g_y$ $g_z$, in code units (Section~\ref{sec:gravity}) \\
+\code{tulip.energy\_routing} & \code{default} & which components receive heating and cooling: per process (\code{default}), or all at a common temperature (\code{heat\_capacity}) (Section~\ref{sec:routing}) \\
+\end{params}
+\noindent The electron model and $\gamma_e$ cannot be set in the deck. The problem chooses them in \code{ProblemSetupPhysics}, so they are fixed when the problem is built (Section~\ref{sec:physicsconfig}).
+
+\Needspace{15\baselineskip}
+\section{Stiff sources}
+\paramtable{Deck section \code{[numerics]}. Section~\ref{sec:cvode} describes the integration.}
+\begin{params}
+\code{tulip.cvode\_rtol} & $10^{-6}$ & relative tolerance of CVODE \\
+\code{tulip.cvode\_atol\_frac} & $10^{-12}$ & absolute tolerance of a component, as a fraction of the total of its group in the cell \\
+\code{tulip.cvode\_max\_steps} & 50000 & largest number of internal steps of one integration \\
+\code{tulip.ode\_optimise} & 1 & a cell first tries one explicit step and skips CVODE if that step is accurate enough \\
+\code{tulip.cvode\_fast\_lu} & 1 & 1: TULIP's own dense LU solver, with the same results as SUNDIALS' dense solver; 0: SUNDIALS' solver \\
+\code{tulip.cvode\_reuse\_jacobian} & 1 & 1: a cell may start from the Jacobian of the previous cell of its group; 0: a new Jacobian in every cell \\
+\code{tulip.cvode\_reuse\_jacobian\_gate} & 0.3 & largest relative difference of any state component for which a Jacobian is reused \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Mesh}
+\paramtable{Deck section \code{[mesh]} or \code{[amr]}. Section~\ref{sec:mesh_keys} explains the mesh.}
+\begin{params}
+\code{amr.n\_cell} & required & number of cells of the base grid, one value per direction \\
+\code{amr.max\_level} & 0 & the finest level allowed; 0: no refinement \\
+\code{amr.ref\_ratio} & 2 & refinement ratio between neighbouring levels, at least 2; one value, or one per level; read only when \code{max\_level} $>0$ \\
+\code{amr.blocking\_factor} & 8 & every box, and the base grid, is a multiple of this size \\
+\code{amr.max\_grid\_size} & 32 & the largest box size \\
+\code{amr.regrid\_int} & 0 & coarse steps between regrids; 0: never \\
+\code{amr.n\_error\_buf} & 4 & cells added around every tagged cell \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Geometry}
+\paramtable{Deck section \code{[geometry]}.}
+\begin{params}
+\code{geometry.prob\_lo} & required & lower corner of the domain, one value per direction \\
+\code{geometry.prob\_hi} & required & upper corner of the domain, one value per direction \\
+\code{geometry.is\_periodic} & 0 & 1 for every periodic direction, 0 otherwise \\
+\code{geometry.coord\_sys} & 0 & coordinate system; must be 0 (Cartesian), because the solver has no terms for curvilinear coordinates \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Boundaries and immersed bodies}
+\paramtable{Deck section \code{[boundary]}, with the keys \code{xlo}, \dots, \code{zhi}, and \code{type} in \code{[obstacle]}. Section~\ref{sec:boundaries} describes the types.}
+\begin{params}
+\code{tulip.bc\_xlo}, \code{tulip.bc\_xhi}, \code{tulip.bc\_ylo}, \code{tulip.bc\_yhi}, \code{tulip.bc\_zlo}, \code{tulip.bc\_zhi} & \code{zero\_gradient} & type of each face of the domain: \code{zero\_gradient}, \code{periodic}, \code{reflective}, \code{userdef}, \code{diode}, \code{open\_inflow} or \code{absorbing}, or one of their other names. The faces of a periodic direction are periodic and need no key \\
+\code{tulip.internal\_bc\_type} & \code{fixed} & treatment of the cells of the immersed body, in a problem that sets \code{has\_obstacle}: \code{fixed} (also \code{dirichlet}) holds them at the state of \code{ProblemObstacle}; \code{none} (also \code{off}, \code{disabled}) removes the body (Section~\ref{sec:bodies}) \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Absorbing layer}
+\paramtable{Deck section \code{[absorbing]}. Section~\ref{sec:absorbing} describes the layer.}
+\begin{params}
+\code{absorbing.xlo}, \dots, \code{absorbing.zhi} & 0 & 1: an absorbing layer along that face (a face of type \code{absorbing} has one anyway) \\
+\code{absorbing.enable} & 0 & switches the absorbing source on; without an absorbing face, nothing is damped \\
+\code{absorbing.thickness} & 3 & thickness $L$ of the layer, in code length \\
+\code{absorbing.thickness\_x}, \code{\_y}, \code{\_z} & 0 & if positive, the thickness of the layers across that direction \\
+\code{absorbing.damping\_rate} & 5 & damping rate $\nu_{\max}$ at the face, per code time; \code{absorbing.nu} is another name for it \\
+\code{absorbing.ramp\_order} & 2 & exponent $p$ of the rise of the damping across the layer \\
+\end{params}
+
+\Needspace{15\baselineskip}
+\section{Keys read by AMReX}
+AMReX reads further keys of its own \citep{zhang2019amrex,zhang2021amrex}. A deck may contain any of them, since the key check accepts every key that AMReX reads. Among the useful ones are \key{amr.grid\_eff}, the smallest fraction of tagged cells in a new box (Section~\ref{sec:mesh_keys}); \key{DistributionMapping.strategy}, the way boxes are distributed among the ranks (Section~\ref{sec:cmdline}); and \key{amrex.fpe\_trap\_invalid} and \key{amrex.init\_snan}, which help to find the use of uninitialized data. The AMReX documentation lists them all.
+
+\Needspace{15\baselineskip}
+\section{Removed keys}
+Some keys of earlier versions no longer exist. A deck that contains one of them stops with a message that says what replaces it:
+{\raggedright
+\begin{itemize}
+    \item \key{tulip.ch\_speed} and \key{tulip.cp\_damping}: the speed $c_h$ of the cleaning waves is now always the largest signal speed of the grid, computed before every step, and the damping is set by \key{tulip.glm\_alpha};
+    \item \key{tulip.cvode\_atol}: the absolute tolerance is now a fraction of the cell totals, \key{tulip.cvode\_atol\_frac};
+    \item \key{tulip.electron\_model} and \key{tulip.gamma\_e}: the electron model and $\gamma_e$ are chosen in \code{ProblemSetupPhysics} when the problem is built;
+    \item \key{tulip.enable\_electron\_energy}, \key{tulip.enable\_ambipolar\_force} and \key{tulip.coulomb\_coupling\_coeff}: the electron model is chosen in \code{ProblemSetupPhysics}, and the heat exchange between electrons and ions is given by the hook \code{ProblemElectronExchangeRate} or by the chemistry file (Section~\ref{sec:exchange}).
+\end{itemize}\par}

@@ -1,0 +1,50 @@
+\chapter{Example Problems}
+\label{ch:examples}
+
+The directory \file{Problems/} holds the problems that come with TULIP: standard tests of the solver, tests of single modules, and two research set-ups. Each one is a complete problem directory (Chapter~\ref{ch:problem}). It builds with \code{make} in its directory and runs with the deck next to it, as in Chapter~\ref{ch:quickstart}; \code{./tulip -{}-help-params} lists the keys of its \code{[problem]} section with their meaning. The larger problems also have a \file{README.txt} that explains the physics, gives its sources and states every choice that was made.
+
+The examples are also the best starting point for a problem of your own. Copy the one closest to what you have in mind, or start from \file{template\_problem}, which contains every hook (Section~\ref{sec:standard_tests}), or let \file{tools/tulip-new} write a new problem for you (Section~\ref{sec:new_problem_quick}).
+
+\section{Standard tests}
+\label{sec:standard_tests}
+These are classic test problems of magnetohydrodynamics with one fluid. They run in seconds to minutes on a laptop, and their results can be compared with the literature.
+{\small
+\begin{xltabular}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{0.09\textwidth}L@{}}
+\toprule
+Directory & Dim. & Content \\
+\midrule
+\endfirsthead
+\toprule
+Directory & Dim. & Content \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\file{sod} & 2D & the magnetized shock tube of \citet{brio1988}: one fluid with $\gamma=2$, $400\times16$ cells, periodic in $y$. The solution has fast and slow shocks, rarefactions, a contact discontinuity and a compound wave. \\
+\file{orszag\_tang\_2d}, \file{orszag\_tang\_3d} & 2D, 3D & the Orszag--Tang vortex \citep{orszag1979} in a periodic box $[0,2\pi]^D$: a smooth flow that breaks up into interacting MHD shocks. \\
+\file{blast\_2d}, \file{blast\_3d} & 2D, 3D & a magnetized blast wave \citep{balsara1999}: a disc (a sphere in 3D) of radius 0.125 with 100 times the pressure of its surroundings expands into a strong uniform field. \\
+\file{field\_loop} & 2D & a weak magnetic field loop advected across a periodic box \citep{gardiner2005}. It tests the induction scheme and the divergence cleaning \citep{dedner2002}: the loop should keep its shape and its energy. \\
+\file{obstacle\_flow} & 2D & a supersonic, magnetized flow past a cylinder, which is an immersed body (Section~\ref{sec:bodies}; \citealt{mittal2005}). \\
+\file{magnetosphere} & 3D, 2D & the solar wind against a planet with a dipole field: the background-field splitting (Section~\ref{sec:background}), an immersed body, a \code{userdef} inflow boundary and, in the 3D deck, two levels of refinement. \file{tulip.params} is the 3D run; \file{tulip\_2d.params}, built with \code{make DIM=2}, is the noon--midnight meridional plane. \\
+\file{template\_problem} & 2D & the model for a new problem: two fluids, H$^+$ and H, in a box, with every optional hook either present or written out as a comment, and an example chemistry file. Its \file{README.txt} walks through the creation of a problem. \\
+\end{xltabular}}
+
+\section{Tests of the modules}
+\begin{description}[leftmargin=1.5em]
+    \item[\file{photoionization}:] a collimated beam enters at $x_{\min}$ and ionizes a slab of neutral hydrogen on a grid with one level of refinement. It shows the photoionization module at work (Section~\ref{sec:photo}) and the photon budget in the log.
+    \item[\file{photoionization\_shadow}:] an opaque disc, resolved only on the finest of three levels, casts a shadow in a transparent gas. The coarse levels must see the area average of the resolved shadow. \file{compare\_shadow.py} checks this: it compares \code{rad\_flux} on level 0 with the block average of a run on a uniform grid at the finest resolution (\code{amr.max\_level=0}, with \code{n\_cell} set to the finest resolution), and passes if they agree to $10^{-12}$.
+    \item[\file{chemistry\_slab}:] a closed box of gas at rest, irradiated from $x=0$ by the star of a chemistry file. Every process comes from the file, so any network of \file{chemistry/} runs here unchanged (the deck names \file{hhe\_magnesium\_calcium.chem}). It checks that a network integrates in the full solver and that every element is conserved, and it shows how the gas becomes less ionized behind a growing column. \file{tools/slab\_check.py} counts the atoms of every element at the first and the last plotfile and prints the ionization state across the box. The \file{README.txt} lists the results for the distributed networks, including a comparison with the photochemical equilibrium of each cell.
+    \item[\file{electron\_test}:] tests of the electron models (Section~\ref{sec:electrons}). The key \key{problem.mode} selects the case: 0, a fast ion-acoustic wave, with one or two ion fluids; 1, a shock tube, in which $T_e$ and $T_i$ may differ; 2, an Orszag--Tang vortex with electrons; 3, an isothermal atmosphere under gravity, in which electrons as hot as the ions double the scale height; 4, a checkerboard in the electron temperature, the case in which a centred ambipolar force fails; 5, the heat exchange between electrons and ions in a uniform plasma; 6, an entropy wave with different electron and ion temperatures; 7, a wave in a mixture of ions, neutrals and electrons. The electron model is fixed when the problem is built: \code{make} builds the evolved electrons, \code{make ELECTRON\_MODEL=None} and \code{make ELECTRON\_MODEL=EqualTemperature} the other two models. Each variant gets its own executable and the link \file{tulip.<Model>}. \file{tests/verify\_electron\_model.py} runs the cases and compares them with analytic solutions (Chapter~\ref{ch:testing}).
+\end{description}
+
+\section{Exoplanet atmospheric escape}
+These two set-ups are research problems. A production run needs a cluster (thousands of core-hours), but a few steps run on a workstation for testing. Their \file{README.txt} documents the physics, its sources in the literature, and every choice that was made.
+\begin{description}[leftmargin=1.5em]
+    \item[\file{hydrogen\_escape\_2D}:] the 2D hot-Jupiter model of \citet{gillet2025}, case M0.05. A hydrogen atmosphere, with the fluids H$^+$ and H, is heated and ionized by the XUV radiation of the star and interacts with the stellar wind, in the frame that rotates with the orbit. All the microphysics is in the chemistry file \file{hydrogen.chem}: the 20-bin spectrum, photoelectrons with their secondary ionizations \citep{shull1985,gillet2023}, recombination and collisional ionization with their cooling \citep{gillet2023}, and the collisions between H$^+$ and H.
+
+    These collisions follow the law of resonant charge exchange of \citet{schunk2009} (\texttt{RESONANT}). The runs of the code paper used a constant cross section instead, $\sigma=4\times10^{-15}$\,cm$^2$ (\texttt{HARD\_SPHERE}), which couples the fluids more weakly: by a factor of 1.8 at $10^3$\,K and of 1.1 at $10^5$\,K. The second law is in the file as a comment, and either can be used. Lyman-$\alpha$ cooling \citep{black1981}, which \citet{gillet2023} do not include, is also there as a comment.
+
+    Two decks come with the problem. The first, \file{tulip.params}, refines up to level 3 around the planet. The second, \file{tulip\_wind\_pluto\_pressure.params}, goes to level 4 and gives the wind the pressure used in the reference runs of \citet{gillet2025}. Both decks switch the levels on one after another in time, so that the flow develops on the coarse levels and the expensive fine cells run only at the end. For this, and to compute the photon transport only once per coarse step, the problem overrides seven solver files (\file{tulip\_overrides.txt}, Section~\ref{sec:overrides}), which add the deck keys \code{level\_schedule}, \code{radiation\_once\_per\_step} and \code{radiation\_interval}. \file{calculate\_mass\_loss.py} computes the mass-loss rate through circles around the planet from the plotfiles.
+    \item[\file{hydrogen\_escape\_2D\_ambipolar}:] the same problem with evolved electrons, heat exchange between the electrons and both fluids, and the ambipolar force.
+\end{description}
+The helium problem of the code paper, the 3D escape of a hydrogen--helium atmosphere and its transit in the metastable helium line at 10830\,\AA, with and without a planetary magnetic field, will be released shortly after TULIP itself.

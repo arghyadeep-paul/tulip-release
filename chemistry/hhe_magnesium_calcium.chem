@@ -1,0 +1,672 @@
+# =====================================================================================================================
+# TEMPLATE: hydrogen-helium escape network with magnesium and calcium, the metals whose ions are seen escaping from hot
+# Jupiters (Mg II beyond the Roche lobe of WASP-12b and WASP-121b: Fossati et al. 2010, Sing et al. 2019; Ca II in WASP-33b,
+# KELT-9b and WASP-76b: Yan et al. 2019, Turner et al. 2020, Deibert et al. 2021).
+# Twelve fluids: H, H+, He(1^1S), He(2^3S), He+, He++ (the H/He network of hhe_wasp107b.chem: the 19 processes of Falorca & Vidotto
+# 2026, MNRAS 551, stag1359, Tables A1 and A2) and Mg, Mg+, Mg++, Ca, Ca+, Ca++.
+# TULIP chemistry file, format 2 (user guide, chapter "The TULIP Chemistry File"). Units fixed per key: u, eV, K, cm, g, s.
+#
+# The processes are those of the escape model of WASP-121b of Huang et al. (2023, ApJ 951, 123: Sect. 2.4 - 2.5 and Table 4)
+# for these two elements, with the present atomic data: photoionization of every shell (Verner et al. 1996; Verner & Yakovlev
+# 1995), radiative and dielectronic recombination (Badnell 2006 and the DR database where they exist; Shull & van Steenberg 1982
+# and Mazzotta et al. 1998 for Ca+), electron-impact ionization (Voronov 1997), charge transfer with H and H+ (Kingdon &
+# Ferland 1996; Huang et al. 2023), and the line cooling of Mg II h & k, Ca II H & K and Mg I 2852 A in the two-level,
+# low-density form of Huang et al. (2017, 2023) with the collision strengths of CHIANTI.
+# Mg++ (neon-like) and Ca++ (argon-like) are closed shells, ionized further only at 80.1 and 50.9 eV: ending the network at
+# these stages is a property of the ions, not a truncation. Mg II and Ca II have a single ground level and radiate almost all of
+# their collisional excitation in one resonance doublet, the case the two-level cooling describes (the metastable 3d levels of
+# Ca II and their 729 nm lines are not included; calcium is a trace, 2e-6 of H).
+# Not included: iron, whose Fe I and Fe II heat and cool the gas through hundreds of levels out of LTE and set the temperature
+# of ultra-hot Jupiters (Fossati et al. 2021), and the excited hydrogen H(n=2) that drives Balmer-limited escape around hot
+# stars (Garcia Munoz & Schneider 2019). The network therefore suits planets whose thermosphere is set by H and He, with Mg and
+# Ca as tracers; for ultra-hot Jupiters its temperature is uncertain (README.txt).
+#
+# Deck: the [problem] section must declare orbit_au (orbit [au]; the stellar flux). Initial abundances: README.txt.
+# The H/He part is that of hhe_wasp107b.chem block for block; only its spectrum is the quiet Sun of this directory's templates.
+# Build with MAX_SPECIES >= 12 (the default is 16).
+# =====================================================================================================================
+[network]
+format = 2
+title  = H/He escape network with Mg and Ca (12 fluids): template
+source = Falorca & Vidotto (2026) for H/He; Huang et al. (2023) and the references of the blocks for Mg and Ca
+
+# Level energies and ionization limits (NIST ASD), given in cm^-1 and converted with 1 eV = 8065.543937 cm^-1
+[constants]
+ref    = CODATA 2018 (Tiesinga et al. 2021): 1 eV = 8065.543937 cm^-1; NIST ASD (Kramida et al. 2024): ionization limits of H I, He I and He II, levels 2^3S, 2^1S and 2^1P of He I
+cm1    = 1/8065.543937
+I_H    = 109678.77174*cm1
+I_He   = 198310.66637*cm1
+E_23S  = 159855.97433*cm1
+E_21S  = 166277.44014*cm1
+E_21P  = 171134.89695*cm1
+I_Hep  = 438908.8789*cm1
+I_He3S = I_He - E_23S
+
+# Photons of the recombination He+ -> He(1^1S), absorbed where they are made (Falorca & Vidotto 2026, Sect. 2.3 and Table A1: 24.6 eV)
+[constants]
+ref   = Falorca & Vidotto (2026), Sect. 2.3
+E_rec = 24.6
+
+# Electron-impact excitation: k = a (Ry/kT)^1/2 exp(-dE/kT) Upsilon / g = 8.629e-6 T^-1/2 exp(-dE/kT) Upsilon / g
+[constants]
+ref   = Osterbrock & Ferland (2006): rate coefficient of a collision strength
+a_exc = 2*sqrt(pi)*a0^2*alpha*c
+
+# He(2^3S) cross section of ATES (Caldiroli et al. 2021, cross_sec.f90, sigma_HeI23S): broken power law in log10 E fitted to
+# Norcross (1971), zero outside 209.49 - 2593.01 A; hc with ATES' h = 4.1357e-15 eV s
+[constants]
+ref     = Caldiroli et al. (2021), ATES cross_sec.f90
+hc_ates = 4.1357e-15*2.99792458e10
+x1      = log10(hc_ates/2593.01e-8)*0.9999
+x2      = log10(hc_ates/1655.63e-8)
+x3      = log10(hc_ates/357.340e-8)
+x4      = log10(hc_ates/271.940e-8)
+x5      = log10(hc_ates/209.490e-8)*1.0001
+p1      = -0.8134
+p2      = -1.772
+p3      = -3.039
+c1      = 1.240
+c3      = 5.470
+c2      = c1 + x2*(p1 - p2)
+y3      = p2*x3 + c2
+y4      = p3*x4 + c3
+sl      = (y4 - y3)/(x4 - x3)
+
+# 4He - 4He diffusion from 3He - 4He (Marrero & Mason 1972, Sect. 2: D ~ mu^-1/2 at a common potential); masses in u
+[constants]
+ref  = Marrero & Mason (1972), Sect. 2
+m3   = 3.0160293
+m4   = 4.0026033
+mu34 = m3*m4/(m3 + m4)
+mu44 = 0.5*m4
+
+# Ionization limits of Mg and Ca (NIST ASD, cm^-1)
+[constants]
+ref   = NIST ASD (Kramida et al. 2024): ionization limits of Mg I, Mg II, Ca I and Ca II
+I_Mg  = 61671.05*cm1
+I_Mgp = 121267.64*cm1
+I_Ca  = 49305.919611*cm1
+I_Cap = 95751.87*cm1
+
+# Kelvin per eV, for fits written with T in eV (Mazzotta et al. 1998)
+[constants]
+ref  = CODATA 2018 (Tiesinga et al. 2021)
+K_eV = eV/k_B
+
+# Binary diffusion of pairs without measured data: the hard-sphere estimate D_12 = 1.52e18 (1/M1 + 1/M2)^1/2 T^1/2 / n
+# [cm^2 s^-1, M in u, n in cm^-3], i.e. p D_12 = A_BK (1/M1 + 1/M2)^1/2 T^3/2 [atm cm^2 s^-1]
+[constants]
+ref  = Banks & Kockarts (1973), Aeronomy Part B; Kockarts (2002, Ann. Geophys. 20, 585), Eq. 17; Koskinen et al. (2013b, Icarus 226, 1695), Eq. 7
+A_BK = 1.52e18*k_B/atm
+
+# The electrons are carried by the charged fluids (electron_model = EqualTemperature in physics.cpp).
+[species H]
+mass           = 1.008
+charge         = 0
+gamma          = 5/3
+element        = H
+polarizability = 4.5*a0^3
+ref            = CIAAW 2021 (Prohaska et al. 2022), conventional value; alpha exact (Landau & Lifshitz 1977)
+
+[species Hp]
+mass    = 1.008
+charge  = 1
+gamma   = 5/3
+element = H
+ref     = CIAAW 2021; the electron mass is neglected (an ionization moves mass between fluids of equal mass)
+
+[species He1S]
+mass           = 4.002602
+charge         = 0
+gamma          = 5/3
+element        = He
+polarizability = 1.383*a0^3
+ref            = CIAAW 2021; alpha: Thomas & Humberston (1972)
+
+[species He3S]
+mass           = 4.002602
+charge         = 0
+gamma          = 5/3
+element        = He
+level          = E_23S
+polarizability = 315.63*a0^3
+ref            = CIAAW 2021; alpha: Yan & Babb (1998)
+
+[species Hep]
+mass    = 4.002602
+charge  = 1
+gamma   = 5/3
+element = He
+ref     = CIAAW 2021
+
+[species Hepp]
+mass    = 4.002602
+charge  = 2
+gamma   = 5/3
+element = He
+ref     = CIAAW 2021
+
+[species Mg]
+mass    = 24.305
+charge  = 0
+gamma   = 5/3
+element = Mg
+polarizability = 71.2*a0^3
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight; alpha: Schwerdtfeger & Nagle (2019, Mol. Phys. 117, 1200), recommended value (2025 update)
+
+[species Mgp]
+mass    = 24.305
+charge  = 1
+gamma   = 5/3
+element = Mg
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight; the electron mass is neglected
+
+[species Mgpp]
+mass    = 24.305
+charge  = 2
+gamma   = 5/3
+element = Mg
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight; the electron mass is neglected
+
+[species Ca]
+mass    = 40.078
+charge  = 0
+gamma   = 5/3
+element = Ca
+polarizability = 160.8*a0^3
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight; alpha: Schwerdtfeger & Nagle (2019, Mol. Phys. 117, 1200), recommended value (2025 update)
+
+[species Cap]
+mass    = 40.078
+charge  = 1
+gamma   = 5/3
+element = Ca
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight; the electron mass is neglected
+
+[species Capp]
+mass    = 40.078
+charge  = 2
+gamma   = 5/3
+element = Ca
+ref     = CIAAW 2021 (Prohaska et al. 2022), conventional atomic weight; the electron mass is neglected
+
+# ---- recombination (Falorca & Vidotto 2026, Table A1), at the temperature of the charged fluids
+[reaction RecH]
+equation = Hp + e- => H
+rate     = POWER 2.59e-13 -0.7 1e4
+ref      = Storey & Hummer (1995); Osterbrock & Ferland (2006); Falorca & Vidotto (2026), Table A1: alpha_B[H0]
+
+[reaction RecHe1S]
+equation = Hep + e- => He1S
+rate     = POWER 6.23e-14 -0.827 1e4
+ref      = Benjamin, Skillman & Smits (1999); Falorca & Vidotto (2026), Table A1: alpha_B[He(1^1S)]
+
+[reaction RecHeAB]
+equation      = Hep + e- => He1S + hv
+rate          = POWER 1.54e-13 -0.486 1e4
+photon_energy = E_rec
+ref           = Benjamin et al. (1999); Falorca & Vidotto (2026), Table A1: alpha_A - alpha_B, the photon absorbed on the spot
+
+[reaction RecHe3S]
+equation = Hep + e- => He3S
+rate     = POWER 2.10e-13 -0.778 1e4
+ref      = Benjamin et al. (1999); Falorca & Vidotto (2026), Table A1: alpha_B[He(2^3S)]
+
+# He++ -> He+: case B, hydrogenic Z = 2 (ATES rec_HeIII_B); Falorca & Vidotto (2026), Table A1 prints the last exponent as 1.5 (a typo)
+[reaction RecHepp]
+equation = Hepp + e- => Hep
+rate     = HUI_GNEDIN 2*2.753e-14 1.5 2.740 0.407 2.242 2*631515
+ref      = Hui & Gnedin (1997), case B, Z = 2; Falorca & Vidotto (2026), Table A1
+
+# ---- collisional ionization: the cooling coefficients of Black (1981) and Cen (1992) divided by the energy E_sp of Falorca & Vidotto (2026), Sect. 2.3
+[reaction ColIonH]
+equation        = H + e- => Hp + e- + e-
+rate            = KOOIJ 1.27e-21/(13.6*eV) 0.5 157809.1 1
+electron_energy = -I_H
+ref             = Black (1981); Cen (1992); Falorca & Vidotto (2026), Table A1: Psi[H0]
+
+[reaction ColIonHe1S]
+equation        = He1S + e- => Hep + e- + e-
+rate            = KOOIJ 9.38e-22/(24.6*eV) 0.5 285335.4 1
+electron_energy = -I_He
+ref             = Black (1981); Cen (1992); Falorca & Vidotto (2026), Table A1: Psi[He(1^1S)]
+
+[reaction ColIonHe3S]
+equation        = He3S + e- => Hep + e- + e-
+rate            = KOOIJ 6.41e-21/(4.8*eV) 0.5 55338.0 1
+electron_energy = -I_He3S
+ref             = Falorca & Vidotto (2026), Table A1: Psi[He(2^3S)]
+
+[reaction ColIonHep]
+equation        = Hep + e- => Hepp + e- + e-
+rate            = KOOIJ 4.95e-22/(54.4*eV) 0.5 631515.0 1
+electron_energy = -I_Hep
+ref             = Black (1981); Cen (1992); Falorca & Vidotto (2026), Table A1: Psi[He+]
+
+# ---- He(2^3S) + H: Penning and associative ionization (the products of Falorca & Vidotto (2026): He(1^1S) + H+ + e; HeH+ is not a species)
+[reaction Penning]
+equation        = He3S + H => He1S + Hp + e-
+rate            = CONST 5.0e-10
+temperature     = none
+inherit         = He3S=He1S H=Hp
+electron_energy = E_23S - I_H
+ref             = Roberge & Dalgarno (1982), as used by Oklopcic & Hirata (2018); Falorca & Vidotto (2026), Table A1: Xi[He(1^1S)]
+
+# ---- electron-impact excitation (collision strengths of ATES, Caldiroli et al. 2021, fitted to Bray et al. 2000; g of the lower level)
+[reaction Exc13]
+equation        = He1S + e- => He3S + e-
+rate            = EXCITATION a_exc Ry E_23S 1
+upsilon         = BIEXP 0.06703 -2.673e-6 -0.03584 -3.880e-4
+electron_energy = -E_23S
+ref             = Bray et al. (2000); Caldiroli et al. (2021); Oklopcic & Hirata (2018); Lampon et al. (2020); Falorca & Vidotto (2026), Table A1 (exact prefactor)
+
+[reaction Exc31S]
+equation        = He3S + e- => He1S + e- + hv
+rate            = EXCITATION a_exc Ry (E_21S - E_23S) 3
+upsilon         = BIEXP 2.847 -1.252e-5 -1.953 -3.558e-4
+electron_energy = -(E_21S - E_23S)
+ref             = idem: 2^3S -> 2^1S -> 1^1S (the 2^1S level decays at once)
+
+[reaction Exc31P]
+equation        = He3S + e- => He1S + e- + hv
+rate            = EXCITATION a_exc Ry (E_21P - E_23S) 3
+upsilon         = BIEXP 1.185 -4.749e-6 -0.9131 -1.669e-4
+electron_energy = -(E_21P - E_23S)
+ref             = idem: 2^3S -> 2^1P -> 1^1S
+
+# ---- radiative decay of He(2^3S)
+[reaction Decay]
+equation    = He3S => He1S + hv
+rate        = CONST 1.272e-4
+temperature = none
+ref         = Drake (1971); Falorca & Vidotto (2026), Table A1: phi[He(1^1S)]
+
+# ---- charge exchange, at the temperature of the colliding pair
+[reaction CTHepH]
+equation    = Hep + H => He1S + Hp + hv
+rate        = KOOIJ 1.25e-15 0.25 0 300
+temperature = pair
+inherit     = Hep=He1S H=Hp
+ref         = Koskinen et al. (2013a); Falorca & Vidotto (2026), Table A1: chi[He(1^1S)]; radiative charge transfer, the energy leaves as a photon (Zygelman et al. 1989)
+
+[reaction CTHpHe]
+equation    = Hp + He1S => H + Hep
+rate        = KOOIJ 1.75e-11 -0.75 128000 300
+temperature = pair
+inherit     = Hp=H He1S=Hep
+heat        = -(I_He - I_H)
+heat_to     = Hp He1S
+ref         = Koskinen et al. (2013a); Falorca & Vidotto (2026), Table A1: chi[He+]; endothermic, the energy from the colliding H+ and He(1^1S)
+
+# ---- the photons of the A-B recombination, absorbed where they are made (Falorca & Vidotto 2026, Sect. 2.3), shared by n sigma
+[reaction]
+equation = H + hv => Hp + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3
+
+[reaction]
+equation = He1S + hv => Hep + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3
+
+[reaction]
+equation = He3S + hv => Hep + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3
+
+# =====================================================================================================================
+# Magnesium, calcium
+# =====================================================================================================================
+# ---- radiative and dielectronic recombination. Badnell (2006, ApJS 167, 334; table clist_K of 2023-05-11) and the Badnell
+#      DR database (table clist_K of 2023-05-12), ground level, where they exist (Mg+, Mg++, Ca++); laws as in hhe_carbon_oxygen.chem
+[reaction RR_Mgp]
+equation = Mgp + e- => Mg
+rate     = RR_BADNELL 5.452E-11 0.6845 5.637E+00 1.551E+06 0.3945 8.360E+05
+ref      = Badnell (2006): Z = 12, N = 11, ground level
+
+[reaction DR_Mgp]
+equation = Mgp + e- => Mg
+rate     = DR_BADNELL 3.871E-08 8.415E+03, 4.732E-07 1.682E+04, 1.599E-03 5.000E+04, 2.628E-05 2.759E+05
+ref      = Badnell DR database (Badnell et al. 2003): Z = 12, N = 11, ground level
+
+[reaction RR_Mgpp]
+equation = Mgpp + e- => Mgp
+rate     = RR_BADNELL 1.345E-11 0.1074 7.877E+02 7.925E+07 0.4631 5.027E+05
+ref      = Badnell (2006): Z = 12, N = 10, ground level
+
+[reaction DR_Mgpp]
+equation = Mgpp + e- => Mgp
+rate     = DR_BADNELL 6.269E-06 4.104E+05, 9.181E-04 5.766E+05, 3.082E-04 7.310E+05
+ref      = Badnell DR database (Badnell et al. 2003): Z = 12, N = 10, ground level
+
+[reaction RR_Capp]
+equation = Capp + e- => Cap
+rate     = RR_BADNELL 2.248E-10 0.6605 6.175E+00 6.032E+06 0.3158 2.100E+05
+ref      = Badnell (2006): Z = 20, N = 18, ground level
+
+[reaction DR_Capp]
+equation = Capp + e- => Cap
+rate     = DR_BADNELL 3.843E-04 2.282E+05, 8.040E-03 3.682E+05, 8.670E-03 4.479E+05
+ref      = Badnell DR database (Badnell et al. 2003): Z = 20, N = 18, ground level
+
+# Ca+ -> Ca (no Badnell data): radiative, the power law of Shull & van Steenberg (1982) as distributed in Verner's rrfit.f
+# (rrec(20,20)); dielectronic, Mazzotta et al. (1998, Table 1, Ca II: c_1 = 1.5895e-10 cm^3 s^-1 eV^3/2, E_1 = 3.09 eV, their
+# T^-3/2 sum c_i exp(-E_i/T) with T in eV), converted to kelvin
+[reaction RR_Cap]
+equation = Cap + e- => Ca
+rate     = POWER 1.12e-13 -0.900 1e4
+ref      = Shull & van Steenberg (1982, ApJS 48, 95); Verner's rrfit.f (https://www.pa.uky.edu/~verner/dima/rec/rrfit.f)
+
+[reaction DR_Cap]
+equation = Cap + e- => Ca
+rate     = DR_BADNELL 1.5895e-10*K_eV^1.5 3.09*K_eV
+ref      = Mazzotta et al. (1998, A&AS 133, 403), Table 1: Ca II
+
+# ---- electron-impact ionization: Voronov (1997, ADNDT 65, 1), with his dE (cfit.f); the electrons lose I (NIST)
+[reaction CI_Mg]
+equation        = Mg + e- => Mgp + e- + e-
+rate            = VORONOV 7.6 0 6.21E-07 0.5920 0.39
+electron_energy = -I_Mg
+ref             = Voronov (1997), Table 1: Mg I
+
+[reaction CI_Mgp]
+equation        = Mgp + e- => Mgpp + e- + e-
+rate            = VORONOV 15.2 0 1.92E-08 0.0027 0.85
+electron_energy = -I_Mgp
+ref             = Voronov (1997), Table 1: Mg II
+
+[reaction CI_Ca]
+equation        = Ca + e- => Cap + e- + e-
+rate            = VORONOV 6.1 0 4.40E-07 0.8480 0.33
+electron_energy = -I_Ca
+ref             = Voronov (1997), Table 1: Ca I
+
+[reaction CI_Cap]
+equation        = Cap + e- => Capp + e- + e-
+rate            = VORONOV 11.9 0 5.22E-08 0.1510 0.34
+electron_energy = -I_Cap
+ref             = Voronov (1997), Table 1: Ca II
+
+# ---- charge transfer with H and H+, at the temperature of the colliding pair. heat: the energy defect where the products are
+#      formed in their ground states, the energy deficit of Kingdon & Ferland (1996) where they are formed excited (the rest leaves
+#      as radiation, + hv). No charge transfer of Ca with H or H+ is published for these stages (Kingdon & Ferland 1996; Huang
+#      et al. 2023, Table 4).
+[reaction CT_MgHp]
+equation    = Mg + Hp => Mgp + H + hv
+rate        = KINGDON_FERLAND 9.76e-3 3.14 55.54 -1.12 5e3 3e4 0
+temperature = pair
+inherit     = Mg=Mgp Hp=H
+heat        = 1.52
+ref         = Kingdon & Ferland (1996), Table 2 (Cloudy ctiondata.dat): Mg0, 5e3 - 3e4 K; heat: their energy deficit 1.52 eV of I_H - I_Mg = 5.95 eV
+
+[reaction CT_MgpH]
+equation    = Mgp + H => Mg + Hp
+rate        = KINGDON_FERLAND 2.95e-3 3.28 55.54 -1.12 5e3 3e4 6.91
+temperature = pair
+inherit     = Mgp=Mg H=Hp
+heat        = -(I_H - I_Mg)
+heat_to     = Mgp H
+ref         = Huang et al. (2023), Table 4: the reverse of CT_MgHp by microscopic balance; endothermic by I_H - I_Mg
+
+[reaction CT_MgpHp]
+equation    = Mgp + Hp => Mgpp + H
+rate        = KINGDON_FERLAND 7.6e-5 0 -1.97 -4.32 1e4 3e5 1.67
+temperature = pair
+inherit     = Mgp=Mgpp Hp=H
+heat        = -(I_Mgp - I_H)
+heat_to     = Mgp Hp
+ref         = Kingdon & Ferland (1996), Table 2 (Cloudy ctiondata.dat): Mg+, 1e4 - 3e5 K; endothermic by I_Mgp - I_H
+
+[reaction CT_MgppH]
+equation    = Mgpp + H => Mgp + Hp
+rate        = KINGDON_FERLAND 8.58e-5 2.49e-3 2.93e-2 -4.33 1e3 3e4 0
+temperature = pair
+inherit     = Mgpp=Mgp H=Hp
+heat        = I_Mgp - I_H
+ref         = Kingdon & Ferland (1996), Table 1 (Cloudy ctrecombdata.dat): Mg+2, 1e3 - 3e4 K; exothermic by I_Mgp - I_H (their deficit 1.44 eV)
+
+[reaction]
+equation = Mg + hv => Mgp + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3: the recombination photons are shared by all absorbers (n sigma)
+
+[reaction]
+equation = Mgp + hv => Mgpp + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3: the recombination photons are shared by all absorbers (n sigma)
+
+[reaction]
+equation = Ca + hv => Cap + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3: the recombination photons are shared by all absorbers (n sigma)
+
+[reaction]
+equation = Cap + hv => Capp + e-
+rate     = ONSPOT RecHeAB
+ref      = Falorca & Vidotto (2026), Sect. 2.3: the recombination photons are shared by all absorbers (n sigma)
+
+# =====================================================================================================================
+# The star: the quiet Sun at 1 au, scaled to the orbit of the deck (key orbit_au of the [problem] section). One bin per band
+# between ionization thresholds of the template species; each bin carries the energy flux and the photon number of its band
+# (photon energy = the band's mean). Replace this table by the spectrum of your star, cut at the same edges
+# (chemistry/tools/solar_spectrum.py writes the rows from a spectrum file; README.txt, "The spectrum").
+# Columns: band [A], mean photon energy [eV], energy flux at 1 au [erg cm^-2 s^-1].
+# =====================================================================================================================
+[table solar]
+ref     = Woods et al. (2009, GRL 36, L01101): Solar Irradiance Reference Spectra of the 2008 Whole Heliosphere Interval, quiet Sun of 10-16 April 2008 (LASP file ref_solar_irradiance_whi-2008_ver2.dat, column 4); bands, mean photon energies and band fluxes by chemistry/tools/solar_spectrum.py; band edges hc/I with the NIST ASD ionization energies (Kramida et al. 2024)
+columns = lambda_lo, lambda_hi, E_eV, F_1au
+    2028.15,   2593.01,     5.22696,  2.460805e+03
+    1621.51,   2028.15,     6.46653,  1.088046e+02
+    1568.93,   1621.51,     7.76557,  8.922033e-01
+    1101.07,   1568.93,     9.73783,  8.478826e+00
+    1044.37,   1101.07,    11.50327,  5.114697e-02
+     911.75,   1044.37,    12.50756,  3.581616e-01
+     824.62,    911.75,    14.18928,  2.555851e-01
+     765.37,    824.62,    15.68033,  9.334509e-02
+     630.00,    765.37,    17.73809,  8.316982e-02
+     504.26,    630.00,    21.20666,  2.023987e-01
+     353.02,    504.26,    29.07396,  1.407411e-01
+     227.84,    353.02,    42.15113,  6.688304e-01
+     100.00,    227.84,    68.87170,  5.517459e-01
+      50.00,    100.00,   164.52861,  1.052128e-01
+       1.00,     50.00,   402.75529,  5.737789e-02
+
+[spectrum]
+distance = problem.orbit_au*au
+table    = solar
+energy   = E_eV
+flux     = F_1au
+flux_at  = au
+ref      = Woods et al. (2009), at 1 au; the orbit is the deck key orbit_au
+
+[photoionization H]
+product       = Hp
+cross_section = VERNER 13.60 4.298e-1 5.475e4 3.288e1 2.963 0 0 0
+threshold     = I_H
+ref           = Verner et al. (1996), Table 1; Falorca & Vidotto (2026), Sect. 2.3
+
+[photoionization He1S]
+product       = Hep
+cross_section = VERNER 24.59 1.361e1 9.492e2 1.469 3.188 2.039 4.434e-1 2.136
+threshold     = I_He
+ref           = Verner et al. (1996), Table 1; Falorca & Vidotto (2026), Sect. 2.3
+
+[photoionization He3S]
+product       = Hep
+cross_section = PARSER if(log10(E) < x1, 0, if(log10(E) > x5, 0, 1e-18*10^(if(log10(E) <= x2, p1*log10(E) + c1, if(log10(E) <= x3, p2*log10(E) + c2, if(log10(E) < x4, sl*(log10(E) - x3) + y3, p3*log10(E) + c3))))))
+threshold     = I_He3S
+ref           = Norcross (1971) fit of ATES (Caldiroli et al. 2021), as Falorca & Vidotto (2026) (Biassoni et al. 2024)
+
+[photoionization Hep]
+product       = Hepp
+cross_section = VERNER 54.42 1.720 1.369e4 3.288e1 2.963 0 0 0
+threshold     = I_Hep
+ref           = Verner et al. (1996), Table 1; Falorca & Vidotto (2026), Sect. 2.3
+
+# Magnesium, calcium: the total cross section of all shells, Verner's subroutine phfit2 (VERNER_TOTAL Z N)
+[photoionization Mg]
+product       = Mgp
+cross_section = VERNER_TOTAL 12 12
+threshold     = I_Mg
+ref           = Verner et al. (1996); Verner & Yakovlev (1995): phfit2, Mg I
+
+[photoionization Mgp]
+product       = Mgpp
+cross_section = VERNER_TOTAL 12 11
+threshold     = I_Mgp
+ref           = Verner et al. (1996); Verner & Yakovlev (1995): phfit2, Mg II
+
+[photoionization Ca]
+product       = Cap
+cross_section = VERNER_TOTAL 20 20
+threshold     = I_Ca
+ref           = Verner et al. (1996); Verner & Yakovlev (1995): phfit2, Ca I
+
+[photoionization Cap]
+product       = Capp
+cross_section = VERNER_TOTAL 20 19
+threshold     = I_Cap
+ref           = Verner et al. (1996); Verner & Yakovlev (1995): phfit2, Ca II
+
+# The photoelectrons heat the gas with their whole excess energy (Falorca & Vidotto 2026, Sect. 2.3); secondary ionizations by fast photoelectrons are
+# not included, as in Falorca & Vidotto (2026).
+[photoelectrons]
+model = none
+ref   = Falorca & Vidotto (2026), Sect. 2.3
+
+# Cooling of Falorca & Vidotto (2026), Table A2 that is not the electron energy of a reaction (the collisional ionizations and excitations carry theirs as
+# electron_energy), at the temperature of the charged fluids
+[cooling rec_Hp]
+rate      = POWER 8.70e-27 0.5 1
+times     = POWER 1 -0.2 1e3
+densities = e- * Hp
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2: recombination H+
+
+[cooling rec_Hep]
+rate      = POWER 1.55e-26 0.3647 1
+densities = e- * Hep
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2: recombination He+
+
+[cooling rec_Hepp]
+rate      = POWER 3.48e-26 0.5 1
+times     = POWER 1 -0.2 1e3
+densities = e- * Hepp
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2: recombination He++
+
+[cooling dielec]
+rate      = DIELECTRONIC 1.24e-13 -1.5 470000 0.3 94000
+densities = e- * Hep
+ref       = Black (1981); Cen (1992); Falorca & Vidotto (2026), Table A2: dielectronic recombination He+
+
+[cooling exc_H]
+rate      = KOOIJ 7.5e-19 0 118348 1
+densities = e- * H
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2: collisional excitation of H (Ly-alpha)
+
+[cooling exc_Hep]
+rate      = KOOIJ 5.54e-17 -0.397 473638 1
+densities = e- * Hep
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2: collisional excitation of He+
+
+[cooling exc_He3S]
+rate      = KOOIJ 1.16e-20 0.5 13179 1
+densities = e- * He3S
+ref       = Allan et al. (2024, MNRAS 527, 4657); Falorca & Vidotto (2026), Table A2: 2^3S -> 2^3P
+
+# Line cooling of the metals: two-level atoms excited by electrons in the low-density limit (the critical densities of these
+# permitted lines are ~1e15 cm^-3), Lambda = dE q_lu n_e n_l with q_lu = a_exc (Ry/kT)^1/2 Upsilon(T)/g_l exp(-dE/kT), as Huang
+# et al. (2017, Sect. 4.4; 2023, Sect. 2.5). The lines are taken optically thin (as there). Upsilon = U0 (T/1e4 K)^beta, fitted to
+# the effective collision strengths of CHIANTI 11.0.2 over 3000 - 30000 K (chemistry/tools/chianti_upsilon.py; largest deviation
+# in brackets); dE: the upper level of the line (NIST, as in CHIANTI .elvlc). KOOIJ A (beta - 1/2) dE/k_B 1e4 with
+# A = dE a_exc (Ry/k_B 1e4 K)^1/2 U0 / g_l.
+[cooling MgII_k]
+rate      = KOOIJ (35760.898*cm1)*eV*a_exc*sqrt(Ry*eV/(k_B*1e4))*12.0538/2 (0.0973 - 0.5) (35760.898*cm1)*eV/k_B 1e4
+densities = e- * Mgp
+ref       = CHIANTI 11.0.2 (Dere et al. 1997; Del Zanna et al. 2021), mg_2 levels 1-3 (3s 2S1/2 - 3p 2P3/2, 2796 A): U0 12.0538, beta 0.0973 (2.6 %); Huang et al. (2023), Sect. 2.5
+
+[cooling MgII_h]
+rate      = KOOIJ (35669.301*cm1)*eV*a_exc*sqrt(Ry*eV/(k_B*1e4))*6.0375/2 (0.0968 - 0.5) (35669.301*cm1)*eV/k_B 1e4
+densities = e- * Mgp
+ref       = CHIANTI 11.0.2, mg_2 levels 1-2 (3s 2S1/2 - 3p 2P1/2, 2803 A): U0 6.0375, beta 0.0968 (2.6 %); Huang et al. (2023), Sect. 2.5
+
+[cooling CaII_K]
+rate      = KOOIJ (25414.40*cm1)*eV*a_exc*sqrt(Ry*eV/(k_B*1e4))*13.3715/2 (0.2152 - 0.5) (25414.40*cm1)*eV/k_B 1e4
+densities = e- * Cap
+ref       = CHIANTI 11.0.2, ca_2 levels 1-5 (4s 2S1/2 - 4p 2P3/2, 3934 A): U0 13.3715, beta 0.2152 (4.2 %); Huang et al. (2023), Sect. 2.5
+
+[cooling CaII_H]
+rate      = KOOIJ (25191.51*cm1)*eV*a_exc*sqrt(Ry*eV/(k_B*1e4))*6.6282/2 (0.2181 - 0.5) (25191.51*cm1)*eV/k_B 1e4
+densities = e- * Cap
+ref       = CHIANTI 11.0.2, ca_2 levels 1-4 (4s 2S1/2 - 4p 2P1/2, 3969 A): U0 6.6282, beta 0.2181 (4.2 %); Huang et al. (2023), Sect. 2.5
+
+[cooling MgI_2852]
+rate      = KOOIJ (35051.264*cm1)*eV*a_exc*sqrt(Ry*eV/(k_B*1e4))*1.9516/1 (0.7321 - 0.5) (35051.264*cm1)*eV/k_B 1e4
+densities = e- * Mg
+ref       = CHIANTI 11.0.2, mg_1 levels 1-5 (3s2 1S0 - 3s3p 1P1, 2852 A): U0 1.9516, beta 0.7321 (4.6 %); Huang et al. (2017, Table 4)
+
+[cooling free_free]
+rate      = POWER 1.5*1.42e-27 0.5 1
+densities = e- * (Hp + Hep + 4*Hepp + Mgp + 4*Mgpp + Cap + 4*Capp)
+ref       = Black (1981); Falorca & Vidotto (2026), Table A2 (with its factor 3/2); Z^2 for the metal ions
+
+# Momentum-transfer frequencies between the heavy fluids
+[collisions]
+ion_ion     = COULOMB
+ion_neutral = LANGEVIN
+t_min       = 1
+ref         = Burgers (1969); Schunk & Nagy (2009), Ch. 4; NRL Plasma Formulary (2019) mixed ion-ion ln Lambda; Gericke et al. (2002); Schunk & Nagy (2009), Ch. 4: induced dipole, C = 2.21; NUMERICAL: only reached by states repaired to zero pressure (a continuous right-hand side for CVODE)
+
+[collision Hp H]
+rate = RESONANT 2.65e-10 0.083
+ref  = Schunk & Nagy (2009), Table 4.5
+
+[collision Hep He1S]
+rate = RESONANT 8.73e-11 0.093
+ref  = Schunk & Nagy (2009), Table 4.5
+
+[collision H He1S]
+rate  = DIFFUSION PD_POWER 14.2e-5 1.732
+t_max = 1e4
+ref   = Marrero & Mason (1972), Table 13 (275 - 1e4 K); continued above 1e4 K with its slope
+
+[collision H He3S]
+rate  = DIFFUSION PD_POWER 14.2e-5 1.732
+t_max = 1e4
+ref   = Marrero & Mason (1972), Table 13: no data for the metastable, the ground state is used
+
+[collision He1S He3S]
+rate  = DIFFUSION PD_MM 32.4e-3 1.501 4.48e6 -0.9630 1.894
+scale = sqrt(mu34/mu44)
+t_max = 1e4
+ref   = Marrero & Mason (1972), Table 12 (3He-4He, 1.74 - 1e4 K) and the mass scaling of Sect. 2
+
+# Magnesium, calcium: no measured diffusion data; the hard-sphere estimate (constants above) for every neutral pair. The
+# ion-neutral pairs take the class law LANGEVIN with the polarizabilities of the neutrals; the charge transfers (reactions
+# above) carry the rest of their momentum exchange.
+[collision Mg H]
+rate = DIFFUSION PD_POWER A_BK*sqrt(1/24.305 + 1/1.008) 1.5
+ref  = Banks & Kockarts (1973), Kockarts (2002, Eq. 17): hard-sphere estimate, as Koskinen et al. (2013b, Eq. 7)
+
+[collision Mg He1S]
+rate = DIFFUSION PD_POWER A_BK*sqrt(1/24.305 + 1/4.002602) 1.5
+ref  = Banks & Kockarts (1973), Kockarts (2002, Eq. 17): hard-sphere estimate, as Koskinen et al. (2013b, Eq. 7)
+
+[collision Mg He3S]
+rate = DIFFUSION PD_POWER A_BK*sqrt(1/24.305 + 1/4.002602) 1.5
+ref  = Banks & Kockarts (1973), Kockarts (2002, Eq. 17): hard-sphere estimate, as Koskinen et al. (2013b, Eq. 7)
+
+[collision Ca H]
+rate = DIFFUSION PD_POWER A_BK*sqrt(1/40.078 + 1/1.008) 1.5
+ref  = Banks & Kockarts (1973), Kockarts (2002, Eq. 17): hard-sphere estimate, as Koskinen et al. (2013b, Eq. 7)
+
+[collision Ca He1S]
+rate = DIFFUSION PD_POWER A_BK*sqrt(1/40.078 + 1/4.002602) 1.5
+ref  = Banks & Kockarts (1973), Kockarts (2002, Eq. 17): hard-sphere estimate, as Koskinen et al. (2013b, Eq. 7)
+
+[collision Ca He3S]
+rate = DIFFUSION PD_POWER A_BK*sqrt(1/40.078 + 1/4.002602) 1.5
+ref  = Banks & Kockarts (1973), Kockarts (2002, Eq. 17): hard-sphere estimate, as Koskinen et al. (2013b, Eq. 7)
+
+[collision Mg Ca]
+rate = DIFFUSION PD_POWER A_BK*sqrt(1/24.305 + 1/40.078) 1.5
+ref  = Banks & Kockarts (1973), Kockarts (2002, Eq. 17): hard-sphere estimate, as Koskinen et al. (2013b, Eq. 7)

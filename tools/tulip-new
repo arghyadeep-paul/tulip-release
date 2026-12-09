@@ -1,0 +1,447 @@
+#!/bin/sh
+# tulip-new: creates a problem directory that builds and runs as it is (POSIX shell, no other tool).
+#
+#   tools/tulip-new <name> [--dim 2|3] [--species LIST | --single-fluid] [--dir PATH] [--force]
+#
+# The problem is written to <tulip root>/Problems/<name> (or --dir). It contains the four required files
+#   GNUmakefile  physics.cpp  icbc.cpp  tulip.params
+# and builds and runs as generated: a two-fluid H+/H box with a shock-tube-like state and no extra physics.
+#
+# THE FEATURES ARE COMMENTED OUT. physics.cpp and icbc.cpp contain every feature the code offers, each as blocks of commented lines
+# between "// BEGIN <feature>" and "// END <feature>" markers, in the three places a feature needs: the switch in ProblemSetupPhysics,
+# the declaration of its parameters in ProblemDeclareParameters, and its hooks. To use a feature, UNCOMMENT ALL BLOCKS WITH ITS NAME
+# (in your editor: select the lines of a block and toggle the comment). Features:
+#
+#   collisions        momentum drag and thermal relaxation between the species      (hook ProblemCollisionRate)
+#   cooling           optically thin radiative cooling                                (hook ProblemRadiativeCooling)
+#   reactions         a reaction network written as text                              (ProblemSetupReactions, ProblemReactionRates)
+#   photoionization   a beam entering at x_min ionizes H -> H+                        (ProblemSetupPhotoionization)
+#   electrons_evolved electron pressure and ambipolar force (one of the electron models; choose at most one)
+#   electrons_equal   T_e = T_i, each charged fluid carries its electrons
+#   obstacle          an internal body                                                (hook ProblemObstacle, icbc.cpp)
+#   body_force        gravity or another body force                                   (hook ProblemBodyForce, icbc.cpp)
+#   custom_source        a SourceTerm of your own, registered in ProblemSetupSources
+#   custom_engine        an engine of your own, registered with TULIP_REGISTER_ENGINE and switched on by name
+#
+# After uncommenting:  make -j8 && ./tulip --check tulip.params && ./tulip tulip.params
+# A copy of a core file that you want to change: tools/tulip-override <core file> <this directory>
+#
+#   --dim 2|3        dimension of the generated deck (default 2)
+#   --species LIST   name:mass:charge[:gamma],...   default  H+:1:1,H:1:0   (charge 0 = neutral; gamma default 5/3)
+#   --single-fluid   one species "plasma" (mass 1, charge 1): ideal MHD
+#   --dir PATH       write to PATH instead of Problems/<name>
+#   --force          overwrite the generated files of an existing directory
+set -e
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+usage() { sed -n 2,40p "$0"; }
+name=""; dim=2; species=""; single=0; dir=""; force=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --dim) dim=$2; shift ;;
+        --species) species=$2; shift ;;
+        --single-fluid) single=1 ;;
+        --dir) dir=$2; shift ;;
+        --force) force=1 ;;
+        -*) echo "tulip-new: unknown option $1 (--help lists them; features are enabled by uncommenting blocks, not by options)" >&2; exit 2 ;;
+        *) if [ -z "$name" ]; then name=$1; else echo "tulip-new: more than one name" >&2; exit 2; fi ;;
+    esac
+    shift
+done
+[ -n "$name" ] || { usage; exit 2; }
+case "$name" in *[!A-Za-z0-9_]*|[0-9]*) echo "tulip-new: the name must be a C++-style identifier (letters, digits, _; not starting with a digit)" >&2; exit 2 ;; esac
+case "$dim" in 2|3) ;; *) echo "tulip-new: --dim is 2 or 3" >&2; exit 2 ;; esac
+[ -n "$dir" ] || dir="$here/Problems/$name"
+if [ -e "$dir" ] && [ "$force" != 1 ]; then echo "tulip-new: $dir exists (--force overwrites the generated files)" >&2; exit 1; fi
+mkdir -p "$dir"
+dir=$(cd "$dir" && pwd)
+
+# species
+if [ "$single" = 1 ]; then species="plasma:1:1"; fi
+[ -n "$species" ] || species="H+:1:1,H:1:0"
+sp_lines=""
+for sp in $(echo "$species" | tr ',' ' '); do
+    sname=$(echo "$sp" | cut -d: -f1); smass=$(echo "$sp" | cut -d: -f2); schg=$(echo "$sp" | cut -d: -f3); sgam=$(echo "$sp" | cut -d: -f4)
+    [ -n "$sgam" ] || sgam="5.0 / 3.0"
+    sp_lines="$sp_lines    config.addSpecies(\"$sname\", $smass, $schg, $sgam);
+"
+done
+root_rel="$here"
+case "$dir" in "$here"/Problems/*) root_rel="../.." ;; esac
+
+# block <feature> <indent>: reads code on stdin and writes it commented out between BEGIN / END markers
+block() {
+    ind=$2
+    echo "${ind}// BEGIN $1"
+    sed -e "s#^#${ind}// #" -e "s#^${ind}// \$#${ind}//#"
+    echo "${ind}// END $1"
+}
+
+# ------------------------------------------------------------------------------------------------ GNUmakefile
+cat > "$dir/GNUmakefile" <<EOF
+# Build driver of the problem (GNU make):  make -j8   [DIM=3] [USE_MPI=FALSE] [USE_CUDA=TRUE] ...   ->  ./tulip
+TULIP_ROOT ?= $root_rel
+DIM        ?= $dim
+USE_MPI    ?= TRUE
+USE_OMP    ?= FALSE
+USE_CUDA   ?= FALSE
+USE_HIP    ?= FALSE
+USE_SYCL   ?= FALSE
+
+include \$(TULIP_ROOT)/make/Tulip.mak
+EOF
+
+# ------------------------------------------------------------------------------------------------ physics.cpp
+{
+cat <<EOF
+/**
+ * @file physics.cpp
+ * @brief $name: species, the features that are on, the keys of the [problem] section, and the physics hooks.
+ *        Generated by tools/tulip-new.
+ *
+ * AS GENERATED, THE PROBLEM HAS NO EXTRA PHYSICS. Every feature is below as commented-out blocks between "// BEGIN <feature>" and
+ * "// END <feature>"; to use a feature, uncomment ALL blocks with its name (they are in ProblemSetupPhysics, ProblemDeclareParameters
+ * and the hook section, and icbc.cpp for the obstacle and the body force). Features:
+ *   collisions, cooling, reactions, photoionization, electrons_evolved, electrons_equal, obstacle, body_force, custom_source, custom_engine
+ * A feature that is on needs its hook(s): the run stops at start-up, with the signature to write, if one is missing.
+ *
+ * Everything the core receives is in CODE UNITS. Convert physical inputs here (the optional helper CodeUnits of src/Core/Units.H does
+ * it); the core never sees a physical unit.
+ */
+
+#include "src/Core/ProblemInterface.H"
+#include "src/Core/Units.H"
+EOF
+echo "// BEGIN custom_engine"
+echo "// #include \"src/Physics/Sources/EngineRegistry.H\""
+echo "// END custom_engine"
+cat <<EOF
+
+#include <cmath>
+#include <memory>
+
+namespace Tulip {
+
+// =============================================================================
+// Species and features. The features of the problem are switched on HERE (there is no switch in a header).
+// =============================================================================
+void ProblemSetupPhysics(PhysicsConfig& config) {
+$sp_lines
+EOF
+block collisions "    " <<'EOF'
+config.enable_collisional_coupling = true;   // hook ProblemCollisionRate
+EOF
+block cooling "    " <<'EOF'
+config.enable_radiative_cooling = true;      // hook ProblemRadiativeCooling
+EOF
+block reactions "    " <<'EOF'
+config.enable_chemical_reactions = true;     // ProblemSetupReactions, ProblemReactionRates
+EOF
+block photoionization "    " <<'EOF'
+config.enable_photoionization = true;        // ProblemSetupPhotoionization
+EOF
+block electrons_evolved "    " <<'EOF'
+config.electron_model = ElectronModel::Evolved;            // electron pressure and ambipolar force; ProblemInitCell gives the ION pressures
+// config.gamma_e = 5.0 / 3.0;                              // electron adiabatic index
+EOF
+block electrons_equal "    " <<'EOF'
+config.electron_model = ElectronModel::EqualTemperature;   // T_e = T_i: each charged fluid carries its electrons (p = (1 + Z) n T)
+EOF
+block obstacle "    " <<'EOF'
+config.has_obstacle = true;                  // ProblemObstacle (icbc.cpp)
+EOF
+block body_force "    " <<'EOF'
+config.has_body_force = true;                // ProblemBodyForce (icbc.cpp)
+EOF
+block custom_engine "    " <<'EOF'
+config.enableEngine("my_engine");            // the engine registered at the end of this file
+EOF
+cat <<EOF
+    // more: config.has_absorbing_boundary (ProblemAbsorbingTarget), config.enable_background_field (ProblemBackgroundField)
+}
+
+// =============================================================================
+// The keys of the [problem] section of tulip.params. An unknown key in the deck is an error; a key the deck omits takes the
+// default declared here. \`tulip --help-params\` lists them.
+// =============================================================================
+void ProblemDeclareParameters(ParameterSet& p) {
+    p.group("initial state (icbc.cpp)");
+    p.declare("rho_0", 1.0, "density of the first species on the left (code units); the right side has 0.125 of it").min(0.0);
+    p.declare("p_0", 1.0, "pressure of the first species on the left (code units); the right side has 0.1 of it").min(0.0);
+EOF
+block collisions "    " <<'EOF'
+p.group("collisions");
+p.declare("collision_nu", 10.0, "collision frequency between any two species [1 / code time]").min(0.0);
+EOF
+block cooling "    " <<'EOF'
+p.group("cooling");
+p.declare("cooling_coeff", 1.0e-3, "coefficient of the cooling loss rho^2 sqrt(T)").min(0.0);
+EOF
+block reactions "    " <<'EOF'
+p.group("reactions");
+p.declare("alpha_rec", 0.1, "recombination coefficient: rate = alpha n_e n_ion (code units)").min(0.0);
+EOF
+block photoionization "    " <<'EOF'
+p.group("photoionization");
+p.declare("incident_flux", 1.0, "photon flux of the beam entering at x_min (code units)").min(0.0);
+p.declare("photon_energy", 2.0, "photon energy (code energy per particle)").min(0.0);
+p.declare("ionization_energy", 1.36, "threshold of H -> H+ (code energy per particle)").min(0.0);
+p.declare("cross_section", 5.0, "cross section of H at threshold (code units)").min(0.0);
+EOF
+block obstacle "    " <<'EOF'
+p.group("obstacle");
+p.declare("obstacle_radius", 0.1, "radius of the body at the centre of the domain").min(0.0);
+EOF
+block body_force "    " <<'EOF'
+p.group("body force");
+p.declare("g_y", -0.5, "acceleration along y");
+EOF
+block custom_source "    " <<'EOF'
+p.group("my source");
+p.declare("my_source_rate", 0.0, "rate of MySource (see the class below)");
+EOF
+block custom_engine "    " <<'EOF'
+p.group("my engine");
+p.declare("my_engine_rate", 0.0, "rate of MyEngine (see the class at the end of this file)");
+EOF
+cat <<'EOF'
+}
+
+// =============================================================================
+// HOOKS of the features. Uncomment the block of a feature together with its switch above.
+// =============================================================================
+
+EOF
+block custom_source "" <<'EOF'
+// A source term of this problem that needs no engine: a SourceTerm class, registered in ProblemSetupSources (built before the engines).
+// A stiff source (isStiff() = true) is integrated implicitly by CVODE cell by cell through computeRHS(); a non-stiff one implements
+// compute() / computeSpatial() instead (src/Physics/Sources/SourceTerm.H, Templates/EngineTemplate.H). The state y of a cell holds,
+// for species s, (rho, mx, my, mz, E) at y[s * NUM_FLUID_VARS + ...]. Everything is in code units.
+class MySource : public SourceTerm {
+public:
+    explicit MySource(const ProblemParams& params) : m_rate(params.get("my_source_rate", 0.0)) {}
+    bool isStiff() const override { return true; }
+    std::string name() const override { return "MySource"; }
+    void computeRHS(const SpeciesRegistry& registry, const Real* y, Real* dydt, Real time) const override {
+        amrex::ignore_unused(registry, y, dydt, time);
+        if (m_rate == 0.0) return;
+        // Example: linear friction on the x momentum of every species, d m_x / dt = -rate m_x
+        //   const int ns = registry.numSpecies();
+        //   for (int s = 0; s < ns; ++s) {
+        //       const Real mx = y[s * NUM_FLUID_VARS + MX_INDEX];
+        //       SourceTerm::addRate(dydt, EquationTarget{TargetType::SpeciesMomentumX, s}, ns, -m_rate * mx);
+        //   }
+    }
+private:
+    Real m_rate;
+};
+
+void ProblemSetupSources(SourceManager& sm, const ProblemParams& params) {
+    sm.addSource(std::make_shared<MySource>(params));
+}
+EOF
+echo ""
+block collisions "" <<'EOF'
+// Collisions: the symmetric momentum-transfer frequency nu [1 / code time] between species s1 and s2. The engine applies
+// R_12 = nu mu_rho (u_2 - u_1) with mu_rho = rho_1 rho_2 / (rho_1 + rho_2), friction heating and thermal relaxation.
+AMREX_GPU_HOST_DEVICE
+Real ProblemCollisionRate(int s1, int s2, Real rho1, Real rho2, const Vector3& u1, const Vector3& u2,
+                          Real T1, Real T2, Real v_rel, const ProblemParams& params) {
+    amrex::ignore_unused(s1, s2, u1, u2, T1, T2, v_rel);
+    if (!(rho1 > 0.0) || !(rho2 > 0.0)) return 0.0;
+    return params.get("collision_nu", 10.0);
+}
+EOF
+echo ""
+block cooling "" <<'EOF'
+// Optically thin cooling: the total loss Lambda [energy / (volume time)] of the cell, >= 0, from the densities and temperatures of the
+// species, the mixture temperature and the electron temperature (0 without evolved electrons).
+Real ProblemRadiativeCooling(const Real* species_rho, const Real* species_T, Real T_mix, Real T_e, const ProblemParams& params) {
+    amrex::ignore_unused(species_T, T_e);
+    const Real rho = species_rho[0];   // first species only: change to what radiates in your problem
+    return params.get("cooling_coeff", 1.0e-3) * rho * rho * std::sqrt(std::max(T_mix, Real(0.0)));
+}
+EOF
+echo ""
+block reactions "" <<'EOF'
+// Reactions. The list is built here at start-up: each reaction is written as text (a PARSER ONLY: it turns the text into a Reaction
+// using the species registered above; it holds no reactions or rates, so any number of reactions works). Electrons ("e-") are implicit.
+// The engine conserves mass, momentum and energy; `heat` (energy released per event, code units) and `electron_energy` are optional.
+void ProblemSetupReactions(ReactionNetwork& network, const SpeciesRegistry& registry, const ProblemParams& params) {
+    amrex::ignore_unused(params);
+    network.add("H+ + e- -> H", registry, /*heat*/ 0.0, /*electron_energy*/ 0.0);      // reaction 0
+    // network.add("H + e- -> H+ + 2 e-", registry, /*heat*/ -1.36);                     // reaction 1: impact ionization
+}
+
+// The rates of ALL reactions of a cell in one call [events / (volume time), >= 0, code units]: share the common work here.
+// Fields of the cell: cell.n[s] (number densities), cell.T[s], cell.n_e, cell.T_e, cell.Z[s], cell.m[s].
+void ProblemReactionRates(int num_reactions, const ElectronCellState& cell, const ProblemParams& params, Real* rates) {
+    for (int i = 0; i < num_reactions; ++i) rates[i] = 0.0;
+    const Real alpha = params.get("alpha_rec", 0.1);
+    rates[0] = alpha * cell.n_e * cell.n[0];     // H+ + e- -> H (species 0 is H+)
+}
+EOF
+echo ""
+block photoionization "" <<'EOF'
+// Photoionization: a beam enters at x_min and travels along +x. EVERYTHING HERE IS IN CODE UNITS: the spectrum is a list of bins
+// (photon energy per particle, photon flux), each channel has a threshold energy and a cross section per bin. To start from physical
+// numbers use the conversion helper:  const CodeUnits u(L0_cm, rho0_g_cm3, v0_cm_s, m_unit_g);
+//   u.energyEV(20.0), u.photonFlux(1.0e12), u.crossSection(6.3e-18), ...
+void ProblemSetupPhotoionization(PhotoChemistry& chem, const ProblemParams& params) {
+    const Real I = params.get("ionization_energy", 1.36);
+    const Real E = params.get("photon_energy", 2.0);
+    const Real sigma = params.get("cross_section", 5.0);
+    chem.setSpectrum({E}, {params.get("incident_flux", 1.0)});
+    chem.addChannel("H", "H+", I, {sigma});     // more channels, bins: more entries; chem.addAbsorber(...) for heat only
+}
+
+// Optional: what happens to the photoelectron energy (default: eta = 1 of it heats the gas, no secondary ionizations)
+// void ProblemPhotoelectronOutcome(const PhotoQuery& q, const PhotoCellState& cell, PhotoOutcome& out, const ProblemParams& params);
+EOF
+cat <<EOF
+
+} // namespace Tulip
+EOF
+echo ""
+block custom_engine "" <<'EOF'
+// An engine of this problem: a SourceTerm that registers itself and is switched on by name in ProblemSetupPhysics
+// (config.enableEngine("my_engine")). Nothing in src/ knows about it. See src/Physics/Sources/EngineRegistry.H.
+namespace {
+
+class MyEngine : public Tulip::SourceTerm {
+public:
+    explicit MyEngine(Tulip::Real rate) : m_rate(rate) {}
+    bool isStiff() const override { return true; }
+    std::string name() const override { return "MyEngine"; }
+    void computeRHS(const Tulip::SpeciesRegistry& registry, const Tulip::Real* y, Tulip::Real* dydt, Tulip::Real time) const override {
+        amrex::ignore_unused(registry, y, dydt, time);
+        if (m_rate == 0.0) return;
+        // Example: linear friction on the x momentum of every species, d m_x / dt = -rate m_x
+        //   const int ns = registry.numSpecies();
+        //   for (int s = 0; s < ns; ++s) {
+        //       const Tulip::Real mx = y[s * Tulip::NUM_FLUID_VARS + Tulip::MX_INDEX];
+        //       Tulip::SourceTerm::addRate(dydt, Tulip::EquationTarget{Tulip::TargetType::SpeciesMomentumX, s}, ns, -m_rate * mx);
+        //   }
+    }
+private:
+    Tulip::Real m_rate;
+};
+
+} // namespace
+
+// id, description, hooks the engine cannot work without, hooks the problem may implement, factory
+TULIP_REGISTER_ENGINE(my_engine, "my engine (generated stub)", (), (),
+                      [](Tulip::EngineContext& ctx) -> std::shared_ptr<Tulip::SourceTerm> {
+                          return std::make_shared<MyEngine>(ctx.params.get("my_engine_rate", 0.0));
+                      })
+EOF
+} > "$dir/physics.cpp"
+
+# ------------------------------------------------------------------------------------------------ icbc.cpp
+{
+cat <<EOF
+/**
+ * @file icbc.cpp
+ * @brief $name: initial state, boundary state, geometry and refinement hooks (device functions: no host-only calls).
+ *        Generated by tools/tulip-new; replace the shock-tube-like state with your own. The hooks of the obstacle and the body force
+ *        are below as commented-out blocks ("// BEGIN obstacle" ... "// END obstacle"): uncomment them together with the switch in
+ *        physics.cpp.
+ */
+
+#include "src/Core/ProblemInterface.H"
+#include <cmath>
+
+namespace Tulip {
+
+// =============================================================================
+// Initial state of species s at the cell centre (x, y, z), code units. The magnetic state is shared by all species.
+// =============================================================================
+AMREX_GPU_HOST_DEVICE
+void ProblemInitCell(Real x, Real y, Real z, int s, SpeciesPrimitiveState& prim, MagneticState& mag, const ProblemParams& params) {
+    amrex::ignore_unused(y, z);
+    const bool left = (x < 0.5);
+    const Real scale = (s == 0) ? 1.0 : 0.1;                        // species other than the first are a tenuous admixture
+    prim.rho      = scale * params.get("rho_0", 1.0) * (left ? 1.0 : 0.125);
+    prim.pressure = scale * params.get("p_0", 1.0) * (left ? 1.0 : 0.1);
+    prim.vx = 0.0; prim.vy = 0.0; prim.vz = 0.0;
+    mag.Bx = 0.0; mag.By = 0.0; mag.Bz = 0.0; mag.psi = 0.0;
+}
+
+EOF
+block obstacle "" <<'EOF'
+// Internal body (config.has_obstacle): return true and fill `obs` where (x, y, z) is inside. The state inside is held fixed.
+AMREX_GPU_HOST_DEVICE
+bool ProblemObstacle(Real x, Real y, Real z, Real time, int s, ObstacleState& obs, const ProblemParams& params) {
+    amrex::ignore_unused(time, s);
+    const Real dx = x - 0.5, dy = y - 0.5;
+#if (AMREX_SPACEDIM == 3)
+    const Real dz = z - 0.5;
+#else
+    amrex::ignore_unused(z);
+    const Real dz = 0.0;
+#endif
+    const Real r = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (r > params.get("obstacle_radius", 0.1)) { obs.is_inside = false; return false; }
+    obs.is_inside = true;
+    obs.normal = (r > 1.0e-12) ? Vector3{dx / r, dy / r, dz / r} : Vector3{1.0, 0.0, 0.0};   // outward unit normal
+    obs.prim.rho = 1.0; obs.prim.pressure = 1.0; obs.prim.vx = 0.0; obs.prim.vy = 0.0; obs.prim.vz = 0.0;
+    obs.mag.Bx = 0.0; obs.mag.By = 0.0; obs.mag.Bz = 0.0; obs.mag.psi = 0.0;
+    return true;
+}
+EOF
+echo ""
+block body_force "" <<'EOF'
+// Body force (config.has_body_force): the acceleration g of species s at (x, y, z, time); the engine deposits rho g and the work.
+AMREX_GPU_HOST_DEVICE
+void ProblemBodyForce(Real x, Real y, Real z, Real time, int s, Vector3& g, const ProblemParams& params) {
+    amrex::ignore_unused(x, y, z, time, s);
+    g = Vector3{0.0, params.get("g_y", -0.5), 0.0};
+}
+EOF
+cat <<'EOF'
+
+// More hooks (all optional, with defaults in src/Core/DefaultProblemHooks.cpp; the signatures are in src/Core/ProblemInterface.H):
+// ProblemUserBoundary (boundary type userdef), ProblemAbsorbingTarget, ProblemBackgroundField, ProblemTagCell (refinement criterion),
+// ProblemInitElectronTemperature.
+
+} // namespace Tulip
+EOF
+} > "$dir/icbc.cpp"
+
+# ------------------------------------------------------------------------------------------------ tulip.params
+{
+echo "# Deck of $name (generated by tools/tulip-new). \`tulip --help-params\` lists every key; \`tulip --check tulip.params\` reads the deck without stepping."
+echo "# The keys of the [problem] section are declared in ProblemDeclareParameters (physics.cpp); a key that is not given takes its declared default."
+echo ""
+echo "[geometry]"
+if [ "$dim" = 2 ]; then echo "prob_lo     = 0.0 0.0"; echo "prob_hi     = 1.0 1.0"; echo "is_periodic = 0 0"; else echo "prob_lo     = 0.0 0.0 0.0"; echo "prob_hi     = 1.0 1.0 1.0"; echo "is_periodic = 0 0 0"; fi
+echo ""
+echo "[mesh]"
+if [ "$dim" = 2 ]; then echo "n_cell          = 32 32"; else echo "n_cell          = 16 16 16"; fi
+echo "max_level       = 0"
+echo "blocking_factor = 8"
+echo "max_grid_size   = 32"
+echo ""
+echo "[time]"
+echo "cfl       = 0.4"
+echo "stop_time = 0.05"
+echo "max_step  = 100"
+echo ""
+echo "[boundary]"
+echo "xlo = outflow"; echo "xhi = outflow"; echo "ylo = outflow"; echo "yhi = outflow"
+[ "$dim" = 3 ] && { echo "zlo = outflow"; echo "zhi = outflow"; }
+echo ""
+echo "[io]"
+echo "plot_int  = 10"
+echo "plot_file = plt_"
+echo ""
+echo "[problem]"
+echo "rho_0 = 1.0"
+echo "p_0   = 1.0"
+echo "# keys of the features you switch on (declared in physics.cpp), e.g.  collision_nu = 10.0"
+} > "$dir/tulip.params"
+
+echo "tulip-new: wrote $dir"
+echo "  the features are commented out in physics.cpp and icbc.cpp: uncomment the blocks of the ones you need (tulip-new --help)"
+echo "  cd ${dir#$here/} && make -j8 && ./tulip --check tulip.params && ./tulip tulip.params"
