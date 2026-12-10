@@ -13,7 +13,7 @@ capabilities, and on [SUNDIALS](https://computing.llnl.gov/projects/sundials), w
 **Contents:** [What the code does](#what-the-code-does-in-a-nutshell) · [Examples](#examples) ·
 [Numerical method](#numerical-method) · [Installation](#installation) · [First test run](#first-test-run) ·
 [Running TULIP](#running-tulip) · [Writing your own problem](#writing-your-own-problem) ·
-[Included problems](#included-problems) · [Tests](#tests) · [Documentation](#documentation) · [Citing](#citing)
+[Tests](#tests) · [Documentation](#documentation) · [Citing](#citing)
 
 ## What the code does in a nutshell
 
@@ -251,27 +251,6 @@ uncomment the ones you need.
 
 To change a core file for one problem only, `tools/tulip-override <core file> <problem directory>` copies it into the problem and
 records its version; every build lists the overrides and warns if the original has changed since.
-
-## Included problems
-
-Every directory in `Problems/` is a complete problem that you can build and run as above. The one closest to what you have in mind
-is a good starting point.
-
-| Problem | Dimensions | What it shows |
-| --- | --- | --- |
-| `sod` | 2D | magnetized shock tube of Brio and Wu |
-| `orszag_tang_2d`, `orszag_tang_3d` | 2D, 3D | Orszag-Tang vortex: a smooth flow that breaks up into MHD shocks |
-| `blast_2d`, `blast_3d` | 2D, 3D | blast wave in a strong magnetic field |
-| `field_loop` | 2D | a weak magnetic loop carried across the domain, to test the induction equation |
-| `obstacle_flow` | 2D | supersonic magnetized flow past a solid cylinder |
-| `magnetosphere` | 2D, 3D | stellar wind against a planet with a dipole field |
-| `photoionization` | 2D | a beam of light ionizing a slab of hydrogen, with mesh refinement |
-| `photoionization_shadow` | 2D | the shadow of an opaque disc across refinement levels |
-| `chemistry_slab` | 2D | a chemistry file at work in a box of gas lit by a star |
-| `electron_test` | 2D | tests of the electron models |
-| `hydrogen_escape_2D` | 2D | hydrogen escape from a hot planet (see [Examples](#examples)) |
-| `hydrogen_escape_2D_ambipolar` | 2D | the same, with separate electrons |
-| `template_problem` | 2D | the template for a new problem |
 
 ## Tests
 
