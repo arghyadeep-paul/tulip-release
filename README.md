@@ -118,12 +118,11 @@ sphere is the planet.*
 
 Neutral hydrogen surrounds the planet, while metastable helium fills the ionized outflow and the tail. The magnetic field reacts
 differently to the two regions. Near the planet, where the gas is almost entirely neutral, it passes through nearly undisturbed.
-Further out, where the gas is ionized, it drapes around the outflow and bends back along the tail. Ideal MHD with a single fluid
-would instead tie the field to all of the gas.
+Further out, where the gas is ionized, it drapes around the outflow and bends back along the tail.
 
 ![Predicted helium absorption at 10830 Å during the transit](docs/images/helium_spectra.png)
 
-*Predicted excess absorption in the helium line. (a) 0.75 h before mid-transit, at mid-transit and 0.75 h after, with the magnetic
+*Predicted excess absorption in the helium line. (a) 0.75 h before mid-transit, at mid-transit and 0.75 h after, with the stellar wind magnetic
 field. (b) Mid-transit, with and without the field. The grey lines mark the wavelengths of the three lines of the triplet for helium
 at rest; negative velocities are towards the observer.*
 
