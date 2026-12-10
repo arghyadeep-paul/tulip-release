@@ -24,7 +24,7 @@ CUDA, ROCm or oneAPI & only for GPU builds (Section~\ref{sec:gpu}) \\
 \end{center}
 
 \section{Obtaining AMReX and SUNDIALS}
-The build looks for AMReX in \file{<tulip>/amrex} and for SUNDIALS in \file{<tulip>/sundials}, where \file{<tulip>} is the top directory of TULIP; if \file{<tulip>/sundials} does not exist, it also tries \file{<tulip>/sundials\_install}. Each of the above may be a directory or a symbolic link. The user needs to define the environment variables \code{AMREX\_HOME} and \code{SUNDIALS\_ROOT} to point the build elsewhere if these libraries are installed at another location.
+The build looks for AMReX in \file{<tulip>/amrex} and for SUNDIALS in \file{<tulip>/sundials}, where \file{<tulip>} is the top directory of TULIP; if \file{<tulip>/sundials} does not exist, it also tries \file{<tulip>/sundials\_install}. Each of these may be a directory or a symbolic link. If the libraries are installed elsewhere, set the environment variables \code{AMREX\_HOME} and \code{SUNDIALS\_ROOT} to their locations.
 
 \paragraph{AMReX.} Only the source tree is needed, because AMReX is compiled together with each problem:
 \begin{lstlisting}[language=bash]

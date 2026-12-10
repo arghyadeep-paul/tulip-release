@@ -61,11 +61,11 @@ The keys are given with their full names. In a deck they are usually written wit
 \begin{params}
 \code{tulip.gyro\_coupling} & 1 & implicit gyro coupling of the ion fluids; acts only with two or more charged fluids (Section~\ref{sec:gyro}) \\
 \code{tulip.ion\_inertial\_length} & 0 & ion inertial length of the unit system, $d_{i0}/L_0$, for the gyro coupling; 0 or less: the ideal limit (Section~\ref{sec:gyro}) \\
-\code{tulip.pressure\_split} & 1 & every fluid feels its mass share of the total pressure force in the fluid step, and the rest together with the collisions; needs two or more fluids and collisions (Section~\ref{sec:fs_rule}) \\
-\code{tulip.pressure\_split\_trace} & 0.01 & a fluid with less than this fraction of the mass of a cell gets a bounded form of its pressure force; 0 or less: never (Section~\ref{sec:fs_pressures}) \\
-\code{tulip.coupled\_dissipation} & 1 & the numerical diffusion of the composition is reduced for fluids that collisions hold together (Section~\ref{sec:fs_dissipation}) \\
-\code{tulip.cell\_trace} & 0 & a fluid with less than this fraction of the mass of a cell follows the rest of its charge class there; 0: off (Section~\ref{sec:cell_trace}) \\
-\code{tulip.lorentz\_split} & 0 & 1: the magnetic force acts on all fluids by mass in the fluid step, and the rest together with the collisions; for a weakly ionized gas (Section~\ref{sec:weakly_ionized}) \\
+\code{tulip.pressure\_split} & 1 & every fluid feels its mass share of the total pressure force in the fluid step, and the rest of its own pressure force in the stiff step, together with the collisions; needs two or more fluids and collisions (Section~\ref{sec:fs_rule}) \\
+\code{tulip.pressure\_split\_trace} & 0.01 & the pressure force on a fluid with less than this fraction of the mass of a cell is limited; 0 or less: never (Section~\ref{sec:fs_pressures}) \\
+\code{tulip.coupled\_dissipation} & 1 & 1: the numerical mixing of fluids that are coupled by collisions is reduced (Section~\ref{sec:fs_dissipation}) \\
+\code{tulip.cell\_trace} & 0 & a fluid with less than this fraction of the mass of a cell moves with the abundant ions (if it is an ion) or neutrals (if it is a neutral) of that cell; 0: off (Section~\ref{sec:cell_trace}) \\
+\code{tulip.lorentz\_split} & 0 & 1: the fluid step shares the magnetic force among all fluids by mass, and the stiff step applies the rest together with the collisions; for a weakly ionized gas (Section~\ref{sec:weakly_ionized}) \\
 \code{tulip.ambipolar\_sts} & 0 & 1, with \code{lorentz\_split}: the ambipolar diffusion is integrated by super time stepping (Section~\ref{sec:weakly_ionized}) \\
 \end{params}
 

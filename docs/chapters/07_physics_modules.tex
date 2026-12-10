@@ -53,7 +53,7 @@ When a stiff source releases or removes heat, the energy is shared among the com
 \section{Elastic collisions}
 \label{sec:collisions}
 
-\paragraph{What it does.} Two fluids that drift through each other rub against each other. Collisions slow down the faster fluid and speed up the slower one (friction), turn the kinetic energy of their relative motion into heat, and carry heat from the hotter fluid to the colder one until their temperatures are equal. TULIP uses the exchange terms of two drifting Maxwellian distributions \citep{burgers1969,schunk1977,schunk2009}. The engine visits every pair of fluids $(s_1,s_2)$ with $s_1<s_2$ in which both densities are positive.
+When two fluids drift through each other, their particles collide. Collisions slow down the faster fluid and speed up the slower one (friction), turn the kinetic energy of their relative motion into heat, and carry heat from the hotter fluid to the colder one until their temperatures are equal. TULIP uses the exchange terms of two drifting Maxwellian distributions \citep{burgers1969,schunk1977,schunk2009}. TULIP treats every pair of fluids $(s_1,s_2)$ with $s_1<s_2$ in which both densities are positive.
 
 \paragraph{Equations.} Let $\Delta\mathbf u=\mathbf u_2-\mathbf u_1$ be the drift of fluid 2 relative to fluid 1, $\mu_\rho=\rho_1\rho_2/(\rho_1+\rho_2)$ the reduced mass density of the pair, and $\nu$ the collision frequency of the pair defined below. The friction force on fluid 1 is $\mathbf R_{12}=\nu\,\mu_\rho\,\Delta\mathbf u$, and the source terms are
 \begin{align}
@@ -66,7 +66,7 @@ with the frictional heating and the thermal relaxation
 Q_{\rm fric}=\mathbf R_{12}\cdot\Delta\mathbf u=\nu\,\mu_\rho\,|\Delta\mathbf u|^2\ge0,\qquad
 Q_{\rm relax}=\frac{3\,\nu\,\mu_\rho}{m_1+m_2}\,(T_2-T_1).
 \end{equation}
-The terms $\mathbf u_1\cdot\mathbf R_{12}$ and $-\mathbf u_2\cdot\mathbf R_{12}$ are the work of the friction force on each fluid. The frictional heat is shared in the inverse ratio of the particle masses, so the lighter fluid receives the larger part (a same amount of momentum change will make the lighter particle move faster).
+The terms $\mathbf u_1\cdot\mathbf R_{12}$ and $-\mathbf u_2\cdot\mathbf R_{12}$ are the work of the friction force on each fluid. The relaxation term is the heat that elastic collisions carry between two Maxwellians, $3n_1\nu_{12}\,\frac{m_1}{m_1+m_2}(T_2-T_1)$ \citep{burgers1969,schunk2009}, written with the $\nu$ defined below, for which $m_1n_1\nu_{12}=\nu\mu_\rho$. The mass ratio appears because a light particle hands only a small part of its energy to a heavy one in a collision. The frictional heat is shared in the inverse ratio of the particle masses, so the lighter fluid receives the larger part (the same change of momentum makes the lighter particle move faster).
 
 \paragraph{The collision frequency $\nu$.} Textbooks quote a momentum-transfer frequency for each fluid of the pair. The frequency $\nu_{12}$ is the rate at which fluid 1 loses its drift relative to fluid 2, so the friction force on fluid 1 is $\rho_1\nu_{12}\,\Delta\mathbf u$. In the same way, the force on fluid 2 is $-\rho_2\nu_{21}\,\Delta\mathbf u$. The two forces must be equal and opposite (momentum conservation), so $\rho_1\nu_{12}=\rho_2\nu_{21}$. The two frequencies are therefore not independent, and the less dense fluid has the larger one. Instead of choosing one of them, TULIP describes the pair by a single frequency $\nu$, defined by
 \begin{equation}
@@ -78,13 +78,13 @@ This $\nu$ is the rate at which the drift between the two fluids decays: if fric
 \begin{equation}
 v_{\rm rel}=\Big[|\Delta\mathbf u|^2+\frac8\pi\Big(\frac{T_1}{m_1}+\frac{T_2}{m_2}\Big)\Big]^{1/2},
 \end{equation}
-the root of the squared drift plus the squared mean relative thermal speed of two Maxwellians, and passes it to the collision law of the pair.
+which combines the drift and the mean relative thermal speed of the two fluids, and passes it to the collision law of the pair.
 
 \paragraph{Cross-section laws.} The simplest law of the chemistry file, \texttt{HARD\_SPHERE}, uses a constant cross section $\sigma$:
 \begin{equation}
 \nu_{12}=\sigma\,n_2\,v_{\rm rel}\,\frac{2m_2}{m_1+m_2},\qquad\text{so that}\qquad \nu=\frac{2\,\sigma\,v_{\rm rel}\,(\rho_1+\rho_2)}{m_1+m_2}.
 \end{equation}
-For particles of equal mass $m$ this is the familiar estimate $\nu_{12}=\sigma n_2v_{\rm rel}$, with $\nu=\sigma v_{\rm rel}(\rho_1+\rho_2)/m$. The $\sigma$ of this law is therefore an effective cross section. For hard spheres of radii $a_1$, $a_2$ in Maxwellian fluids with a small drift, the first Chapman--Enskog approximation gives $\nu_{12}=\frac43\,\pi(a_1+a_2)^2\,n_2\,\langle v_{\rm rel}\rangle\,m_2/(m_1+m_2)$ \citep{chapman1970,schunk2009}, with $\langle v_{\rm rel}\rangle$ the mean relative thermal speed. This corresponds to the law with $\sigma=\frac23\pi(a_1+a_2)^2$.
+The second form follows with $\nu=\nu_{12}(\rho_1+\rho_2)/\rho_2$ and $\rho_2=m_2n_2$. The mass factor comes from the momentum a collision transfers: in an isotropic collision a particle of fluid 1 loses on average the fraction $m_2/(m_1+m_2)$ of its velocity relative to fluid 2. The factor 2 is a convention: for particles of equal mass $m$ the law is then the familiar estimate $\nu_{12}=\sigma n_2v_{\rm rel}$, with $\nu=\sigma v_{\rm rel}(\rho_1+\rho_2)/m$. The $\sigma$ of this law is therefore an effective cross section. For hard spheres of radii $a_1$, $a_2$ in Maxwellian fluids with a small drift, the first Chapman--Enskog approximation gives $\nu_{12}=\frac43\,\pi(a_1+a_2)^2\,n_2\,\langle v_{\rm rel}\rangle\,m_2/(m_1+m_2)$ \citep{chapman1970,schunk2009}, with $\langle v_{\rm rel}\rangle$ the mean relative thermal speed. This corresponds to the law with $\sigma=\frac23\pi(a_1+a_2)^2$.
 
 \paragraph{Supplying $\nu$.} With a chemistry file, the blocks \texttt{[collisions]} and \texttt{[collision s1 s2]} (Section~\ref{sec:chem_collisions}) give a law for every pair: Coulomb collisions between ions, polarization (Langevin) and resonant charge-exchange collisions between ions and neutrals, binary diffusion coefficients or hard spheres between neutrals, or an expression of your own. A law gives $\nu_{12}$ in physical units, and TULIP converts it to code units and to the symmetric $\nu$. The ion--neutral laws give the frequency of the ion on the neutral; the frequency of the neutral on the ion follows from $\rho_n\nu_{ni}=\rho_i\nu_{in}$.
 
@@ -101,7 +101,7 @@ which returns the symmetric $\nu$ in code units ($1/t_0$) for the pair $(s_1,s_2
 \section{Chemical reactions}
 \label{sec:reactions}
 
-\paragraph{What it does.} A reaction turns particles of some fluids into particles of others: an atom is ionized by an electron, an ion captures an electron, two particles swap an electron, an excited atom decays, etc. Reaction $r$ is written as
+A reaction turns particles of some fluids into particles of others: an atom is ionized by an electron, an ion captures an electron, two particles swap an electron, an excited atom decays, etc. Reaction $r$ is written as
 \begin{equation}
 \sum_s\nu'_{r,s}\,X_s\;\longrightarrow\;\sum_s\nu''_{r,s}\,X_s,
 \end{equation}
@@ -109,11 +109,11 @@ where $X_s$ is a particle of fluid $s$ and $\nu'_{r,s}$, $\nu''_{r,s}$ are the i
 
 \paragraph{Electrons.} Electrons are not `true' fluids. A reaction may name them ($\mathrm e^-$), but they are not stored: the electron density follows from the charges of the fluids, $n_e=\sum_sZ_sn_s$, and changes by itself when a reaction changes the charged fluids. If a reaction names electrons, its charge must balance. The thermal energy of the electrons that reactions destroy is handled once for all sources together (Section~\ref{sec:exchange}). The energy given to the electrons that a reaction creates, or taken from the electrons that cause it, is the term $\epsilon_{e,r}$ described below.
 
-\paragraph{Mass.} Fluid $s$ changes its mass density at the rate
+\paragraph{Mass.} The mass density of fluid $s$ changes at the rate
 \begin{equation}
 \partial_t\rho_s=m_s\sum_r(\nu''_{r,s}-\nu'_{r,s})\,R_r .
 \end{equation}
-Every reaction must conserve mass, $\sum_s\nu'_{r,s}m_s=\sum_s\nu''_{r,s}m_s$, to a relative $10^{-3}$. Electrons are implicit and massless, so a balanced ionization reaction can be off by the electron mass, at most $m_e/m_{\rm H}\approx5.4\times10^{-4}$ (for hydrogen). The tolerance lets that through but still catches a missing atom or a wrong coefficient.
+Every reaction must conserve mass, $\sum_s\nu'_{r,s}m_s=\sum_s\nu''_{r,s}m_s$, to a relative accuracy of $10^{-3}$. Electrons are implicit and massless, so a balanced ionization reaction can be off by the electron mass, at most $m_e/m_{\rm H}\approx5.4\times10^{-4}$ (for hydrogen). The tolerance lets that through but still catches a missing atom or a wrong coefficient.
 
 \paragraph{Momentum and energy.} Each reactant fluid loses, together with the mass it loses, its own momentum and energy per unit mass, $\mathbf u_s$ and $E_s/\rho_s$. The question is who receives them. When only one reactant species or only one product species takes part, conservation alone gives the answer. When two or more reactant species meet two or more product species, it does not, and the reaction must state one of two rules (otherwise the run stops):
 \begin{description}[leftmargin=1.5em]
@@ -127,7 +127,7 @@ Reactants and products that are not in an inherit pair share by the centre-of-ma
 \paragraph{Energy of the electrons.} A reaction can also give energy to the electrons or take it from them: $\epsilon_{e,r}$ per event. For ionization or excitation by electron impact, $\epsilon_{e,r}$ is negative, because the energy comes from the impacting electron. Where this energy goes depends on the electron model:
 \begin{itemize}[leftmargin=*]
     \item with evolved electrons, $\epsilon_{e,r}R_r$ is added to the electron thermal energy $e_e$;
-    \item where the charged fluids carry their electrons (\code{EqualTemperature}, or a fluid declared with $1+Z_s$ thermal particles), the electron thermal energy is part of the gas, and $\epsilon_{e,r}R_r$ is given to or taken from the common pool of these electrons (channel \code{ElectronLoss}, Section~\ref{sec:routing});
+    \item where the charged fluids carry their electrons (\code{EqualTemperature}, or a fluid declared with $1+Z_s$ thermal particles), the electron thermal energy is part of the gas, and $\epsilon_{e,r}R_r$ is added to or taken from the thermal energy of the fluids through the channel \code{ElectronLoss} (Section~\ref{sec:routing});
     \item only where the model has no electron thermal energy at all (\code{ElectronModel::None} and no fluid that carries its electrons) is $\epsilon_{e,r}$ ignored. The energy of electron-impact processes must then be included in $Q_r$ or in the cooling (Section~\ref{sec:cooling}).
 \end{itemize}
 
@@ -169,7 +169,7 @@ net.add(r);
 \section{Photoionization and photoheating}
 \label{sec:photo}
 
-\paragraph{What it does.} Light from a distant source, typically a star, enters the domain through the $x_{\min}$ face and travels along $+x$ through every refinement level. On its way it is absorbed by the fluids. Each absorbed photon can ionize the particle that absorbed it, heat the gas with the energy of the freed photoelectron, cause further (secondary) ionizations through that photoelectron, and push the absorber by radiation pressure. Immersed bodies are opaque and cast shadows.
+Light from a distant source, typically a star, enters the domain through the $x_{\min}$ face and travels along $+x$ through every refinement level. On its way it is absorbed by the fluids. Each absorbed photon can ionize the particle that absorbed it, heat the gas with the energy of the freed photoelectron, cause further (secondary) ionizations through that photoelectron, and push the absorber by radiation pressure. Immersed bodies are opaque and cast shadows.
 
 \paragraph{The spectrum in bins.} Following every photon energy separately is too expensive, so the spectrum is cut into $N$ \emph{bins}, $b=1,\dots,N$. Bin $b$ has one photon energy $E_b$ and an incident photon flux $F_{0,b}$ (photons per unit area and time) at the $x_{\min}$ face. A bin can stand for a single spectral line or for a whole band; in the second case $E_b$ is a representative energy of the band and $F_{0,b}$ the photon flux of the whole band. The problem chooses $N$, and there is no upper limit.
 
@@ -191,15 +191,15 @@ so that $\sum_c\dot N_{b,c}\,\Delta x=F_b(1-e^{-\alpha_b\Delta x})$. In an optic
 \begin{equation}
 E_b=I_c+\eta E_0+\sum_{c'}Y_{c'}I_{c'}+E_{\rm rad},\qquad E_{\rm rad}\ge0,
 \end{equation}
-where $E_{\rm rad}$ is the part that the photoelectron loses to excitations that radiate and leave the gas. By default, secondary yields that would need more energy than $(1-\eta)E_0$ (that is, $E_{\rm rad}<0$) are reduced to fit, and the reductions are counted and reported. The secondary ionizations of a channel are also scaled by $n_{c'}/(n_{c'}+f\,n_{\rm heavy})$, with $n_{\rm heavy}=\sum_sn_s$ and $f=10^{-6}$ by default, so that they fade out smoothly when their absorber is used up. A value of $\eta$ outside $[0,1]$ is an error in the problem and stops the run.
+where $E_{\rm rad}$ is the part that the photoelectron loses to excitations that radiate and leave the gas. By default, secondary ionizations that would need more than the available energy $(1-\eta)E_0$ (that is, $E_{\rm rad}<0$) are reduced to what the energy allows, and the reductions are counted and reported. The secondary ionizations of a channel are also scaled by $n_{c'}/(n_{c'}+f\,n_{\rm heavy})$, with $n_{\rm heavy}=\sum_sn_s$ and $f=10^{-6}$ by default. This factor is 1 as long as the absorber is present and falls smoothly to 0 when it is used up. A value of $\eta$ outside $[0,1]$ is an error in the problem and stops the run.
 
 \paragraph{Effect on the fluids.} Per unit volume and time, channel $c$ converts
 \begin{equation}
 \dot N_c=\sum_b\Big(\dot N_{b,c}+\sum_{c'}\dot N_{b,c'}\,Y_c(E_{0,b,c'})\Big)
 \end{equation}
-parent particles into child particles: the primary ionizations plus the secondary ones. Each converted particle takes the momentum and energy per particle of the parent fluid into the child fluid, so mass, momentum and energy are conserved. The heat $\sum_{b,c}\dot N_{b,c}\,\eta\,E_{0,b,c}$ goes to the recipients of the channel \code{PhotoHeating} (Section~\ref{sec:routing}): the electrons if they are evolved, all fluids otherwise. With radiation pressure on, the absorber of channel $c$ also receives the photon momentum $\sum_b\dot N_{b,c}E_b/c_{\rm light}$ along $+x$ and the corresponding work. A fluid whose density is below $10^{-100}$ of the density of the cell neither absorbs nor is converted; this avoids overflow in the Jacobian of CVODE.
+parent particles into child particles: the primary ionizations plus the secondary ones. Each converted particle takes the momentum and energy per particle of the parent fluid into the child fluid, so mass, momentum and energy are conserved. The heat $\sum_{b,c}\dot N_{b,c}\,\eta\,E_{0,b,c}$ goes to the recipients of the channel \code{PhotoHeating} (Section~\ref{sec:routing}): the electrons if they are evolved, all fluids otherwise. With radiation pressure on, the absorber of channel $c$ also receives the photon momentum $\sum_b\dot N_{b,c}E_b/c_{\rm light}$ along $+x$ and the corresponding work. A fluid whose density is below $10^{-100}$ of the density of the cell neither absorbs nor is converted; this avoids numerical overflow in CVODE.
 
-\paragraph{Coupling to the time step.} At the start of each stiff half step of a level, the transport is solved on the whole hierarchy from the current densities; coarser levels that are part-way through their own step are interpolated linearly in time. The flux $F_b$ entering every cell is then held fixed during the half step. CVODE integrates the photochemistry of each cell with this incoming flux and with the opacity of the cell itself, which changes as the cell is ionized. Recombination radiation is not transported. Because the incoming flux is frozen, a fast ionization front is followed to first order in the time step: in a planar front test the photon budget closes to 1.5--2\% at the default time step and improves with smaller steps. The photon budget (photons entering, leaving, absorbed by the gas and by bodies) is printed with every plotfile.
+\paragraph{Coupling to the time step.} At the start of each stiff half step of a level, the transport is solved on the whole hierarchy from the current densities; coarser levels that are part-way through their own step are interpolated linearly in time. The flux $F_b$ entering every cell is then held fixed during the half step. CVODE integrates the photochemistry of each cell with this incoming flux and with the opacity of the cell itself, which changes as the cell is ionized. Recombination radiation is not transported. Because the incoming flux is frozen, a fast ionization front is followed to first order in the time step: in a test with a planar front, the photon budget balances to 1.5--2\% at the default time step, and better with smaller steps. The photon budget (photons entering, leaving, absorbed by the gas and by bodies) is printed with every plotfile.
 
 \paragraph{Supplying the radiation.} With a chemistry file, the blocks \texttt{[spectrum]} and \texttt{[bin]} define the bins, \texttt{[photoionization]} the channels with their thresholds and cross sections, and \texttt{[photoelectrons]} the heating efficiency and the secondary ionizations (Sections~\ref{sec:chem_spectrum}--\ref{sec:chem_photoelectrons}). Without them, \code{ProblemSetupPhotoionization} fills a \code{PhotoChemistry} object, in code units:
 \begin{lstlisting}[language=C++]
@@ -232,7 +232,7 @@ The hook \code{ProblemPhotoelectronOutcome(query, cell, outcome, params)} return
 \section{Optically thin radiative cooling}
 \label{sec:cooling}
 
-\paragraph{What it does.} A hot gas radiates. If the radiation escapes from the domain without being absorbed again (the gas is optically thin to it), the gas simply loses energy, at a volumetric rate $\Lambda\ge0$ (energy per unit volume and time). Typical contributions are the collisional excitation of lines such as Ly$\alpha$, recombination radiation and bremsstrahlung. They are all proportional to the product of two densities, usually $n_e$ and the density of an ion or an atom.
+A hot gas radiates. If the radiation escapes from the domain without being absorbed again (the gas is optically thin to it), the gas simply loses energy, at a volumetric rate $\Lambda\ge0$ (energy per unit volume and time). Typical contributions are the collisional excitation of lines such as Ly$\alpha$, recombination radiation and bremsstrahlung. They are all proportional to the product of two densities, usually $n_e$ and the density of an ion or an atom.
 
 \paragraph{Equation.} The cooling engine removes $\Lambda$ from the thermal energy of the recipients of the channel \code{RadiativeCooling} (Section~\ref{sec:routing}). With evolved electrons, the electrons lose it, because the radiating transitions are excited by electrons; the fluids then cool through their heat exchange with the electrons (Section~\ref{sec:exchange}). Without evolved electrons, every fluid loses the same fraction of its thermal energy. The total loss is exactly $\Lambda$, and a cell without thermal energy does not cool. Cooling is integrated by CVODE, so cooling times far shorter than the time step are no problem.
 
@@ -252,7 +252,7 @@ The energy of electron-impact ionizations and excitations that are reactions of 
 \begin{equation}
 Q_{es}=C_{es}\,(T_e-T_s),\qquad \partial_te_e=-\sum_sQ_{es},\qquad \partial_tE_s=+Q_{es},
 \end{equation}
-with a coefficient $C_{es}\ge0$ (energy per unit volume, time and temperature). For electron collisions with a fluid of particle mass $m_s$, $C_{es}=3n_e\nu_{es}\,m_e/(m_e+m_s)$, where $\nu_{es}$ is the momentum-transfer frequency of the electrons on that fluid \citep{braginskii1965,schunk2009}: Coulomb collisions for an ion, elastic electron--atom collisions for a neutral. The exchange conserves energy exactly and always carries heat from the hotter to the colder component, so $T_e$ and $T_s$ relax monotonically towards each other.
+with a coefficient $C_{es}\ge0$ (energy per unit volume, time and temperature). For electron collisions with a fluid of particle mass $m_s$, $C_{es}=3n_e\nu_{es}\,m_e/(m_e+m_s)$, where $\nu_{es}$ is the momentum-transfer frequency of the electrons on that fluid \citep{braginskii1965,schunk2009}: Coulomb collisions for an ion, elastic electron--atom collisions for a neutral. This is the relaxation term $Q_{\rm relax}$ of Section~\ref{sec:collisions} with the electrons as fluid 1. The exchange conserves energy exactly and always carries heat from the hotter to the colder component, so $T_e$ and $T_s$ relax monotonically towards each other.
 
 With a chemistry file, $\nu_{es}$ of every fluid comes from the blocks \texttt{[electron\_collisions]} and \texttt{[electron\_collision]} (Section~\ref{sec:chem_electron_collisions}). Without it, the problem implements \code{ProblemElectronExchangeRate(s, cell, params)}, which returns $C_{es}$ in code units; its default is 0. A problem with evolved electrons normally needs one of the two. Without any exchange, the fluids never feel the heating and cooling that the electrons receive.
 
@@ -282,7 +282,7 @@ Channel & Energy & With evolved electrons & Otherwise \\
 \end{tabularx}
 \end{table}
 
-\paragraph{Gain and debit rules.} Where a rate is shared among several components, its sign selects the weights. The \emph{gain rule} shares a positive rate in proportion to the heat capacities, $C_s=d_sn_s/(\gamma_s-1)$ and $C_e=n_e/(\gamma_e-1)$, so that every component warms by the same $\Delta T$. The \emph{debit rule} shares a negative rate in proportion to the thermal energies, $p_s/(\gamma_s-1)$ and $e_e$, so that every component loses the same fraction of its thermal energy; no component can be driven negative unless the whole cell is. When all components have the same temperature, the two rules give the same weights. The rules know nothing about which particles took part in the process. They are exact where collisions keep the components at one temperature, and an approximation where they do not.
+\paragraph{Gain and debit rules.} Where a rate is shared among several components, its sign selects the weights. The \emph{gain rule} shares a positive rate in proportion to the heat capacities, $C_s=d_sn_s/(\gamma_s-1)$ and $C_e=n_e/(\gamma_e-1)$, so that every component warms by the same $\Delta T$. The \emph{debit rule} shares a negative rate in proportion to the thermal energies, $p_s/(\gamma_s-1)$ and $e_e$, so that every component loses the same fraction of its thermal energy; no component can reach a negative thermal energy unless the cell as a whole does. When all components have the same temperature, the two rules give the same weights. The rules do not take into account which particles took part in the process. They are exact where collisions keep all components at one temperature, and approximate elsewhere.
 
 \paragraph{Choosing the recipients.} Three settings change the defaults, in this order of precedence:
 \begin{enumerate}[leftmargin=*]
@@ -311,12 +311,12 @@ sm.addSource(std::make_shared<Tulip::CoriolisSource>(Vector3{0.0, 0.0, Omega}));
 \end{lstlisting}
 For a frame that starts from rest, \code{CoriolisSource(omega, t\_on, t\_ramp)} switches the force on at \code{t\_on} and ramps it up over \code{t\_ramp} with a smooth-step weight on $\boldsymbol\Omega$. The centrifugal and tidal accelerations belong in \code{ProblemBodyForce}. With the pressure split, the Coriolis force is treated as a species force, like gravity (Section~\ref{sec:fs_sources}).
 
-\paragraph{Hydrostatic equilibrium.} The scheme is not well balanced: a hydrostatic atmosphere is in equilibrium only to the truncation error of the scheme, and the residual velocities decrease as the resolution increases. Resolving the pressure scale height with several cells keeps them small.
+\paragraph{Hydrostatic equilibrium.} In a hydrostatic atmosphere, pressure and gravity should cancel exactly. In TULIP they are computed in different ways and cancel only approximately, so the atmosphere shows small velocities that decrease as the resolution increases (the scheme is not ``well balanced''). Resolving the pressure scale height with several cells keeps them small.
 
 \section{Absorbing layers}
 \label{sec:absorbing}
 
-\paragraph{What it does.} Waves that reach an open boundary are partly reflected back into the domain. An absorbing (sponge) layer damps them before they get there \citep{israeli1981,colonius2004}. Over a band of thickness $L$ along a boundary, the solution is gently pulled towards a target state $\mathbf U_{\rm ref}$.
+Waves that reach an open boundary are partly reflected back into the domain. An absorbing (sponge) layer damps them before they get there \citep{israeli1981,colonius2004}. Over a band of thickness $L$ along a boundary, the solution is gently pulled towards a target state $\mathbf U_{\rm ref}$.
 
 \paragraph{Equation.} At a distance $d<L$ from the boundary,
 \begin{equation}
@@ -324,7 +324,7 @@ For a frame that starts from rest, \code{CoriolisSource(omega, t\_on, t\_ramp)} 
 \end{equation}
 Over one step this is the exact relaxation $\mathbf U-\mathbf U_{\rm ref}\to(\mathbf U-\mathbf U_{\rm ref})\,e^{-\nu\Delta t}$, so the layer is stable for any $\nu_{\max}$ and any time step and does not limit the time step. The damping rate rises from 0 at the inner edge of the layer to $\nu_{\max}$ at the boundary. With $p=2$ it rises smoothly (its value and its slope are zero at the inner edge), which keeps the edge of the layer itself from reflecting. Where several layers overlap, in a corner, the strongest damping applies. A state equal to the target is not changed, so an inflow equal to the target crosses the layer undisturbed.
 
-\paragraph{Which faces.} The layer acts on the faces whose boundary type is \code{absorbing} (Section~\ref{sec:boundaries}) and on the faces switched on in the deck section \code{[absorbing]} with \key{absorbing.xlo}, \key{absorbing.xhi}, \key{absorbing.ylo}, \key{absorbing.yhi}, \key{absorbing.zlo} or \key{absorbing.zhi}. The keys \key{absorbing.enable} and \code{config.has\_absorbing\_boundary} switch the source on, but without an absorbing face nothing is damped.
+\paragraph{Choosing the faces.} The layer acts on the faces whose boundary type is \code{absorbing} (Section~\ref{sec:boundaries}) and on the faces switched on in the deck section \code{[absorbing]} with \key{absorbing.xlo}, \key{absorbing.xhi}, \key{absorbing.ylo}, \key{absorbing.yhi}, \key{absorbing.zlo} or \key{absorbing.zhi}. The keys \key{absorbing.enable} and \code{config.has\_absorbing\_boundary} switch the source on, but without an absorbing face nothing is damped.
 
 \paragraph{Parameters.} In the deck section \code{[absorbing]}: \key{absorbing.thickness} sets $L$ (code length, default 3), and \key{thickness\_x}, \key{thickness\_y}, \key{thickness\_z} override it per direction when positive; \key{absorbing.damping\_rate} (or its alias \key{absorbing.nu}) sets $\nu_{\max}$ (per code time, default 5); \key{absorbing.ramp\_order} sets $p$ (default 2).
 
@@ -333,8 +333,8 @@ Over one step this is the exact relaxation $\mathbf U-\mathbf U_{\rm ref}\to(\ma
 \section{Immersed bodies}
 \label{sec:bodies}
 
-\paragraph{What it is.} An immersed body is a region of the grid whose state is prescribed rather than computed \citep{mittal2005}, much like the internal boundaries of PLUTO \citep{mignone2007pluto}. Examples are a planet with its atmosphere at the base, an obstacle in a flow, or a source of gas.
+An immersed body is a region of the grid whose state is prescribed rather than computed \citep{mittal2005}, much like the internal boundaries of PLUTO \citep{mignone2007pluto}. Examples are a planet with its atmosphere at the base, an obstacle in a flow, or a source of gas.
 
-\paragraph{The hook.} The device hook \code{ProblemObstacle(x, y, z, t, s, obs, params)} decides for every cell centre whether it lies inside the body. If it does, the hook returns true and sets the primitive state \code{obs.prim} of fluid \code{s} and the magnetic state \code{obs.mag} of the body. The solver uses only the return value and these states; the fields \code{obs.is\_inside} and \code{obs.normal} of the structure are not read. With evolved electrons, \code{obs.has\_T\_e} and \code{obs.T\_e} set the electron temperature inside the body; by default the electrons take the temperature of the charged fluids of the body state. The shape may change with time, but it must not depend on \code{s}: the cell mask, the field and the electrons use the call for $s=0$, while the state itself may differ from fluid to fluid.
+\paragraph{Defining a body.} The device hook \code{ProblemObstacle(x, y, z, t, s, obs, params)} decides for every cell centre whether it lies inside the body. If it does, the hook returns true and sets the primitive state \code{obs.prim} of fluid \code{s} and the magnetic state \code{obs.mag} of the body. The solver uses only the return value and these states; the fields \code{obs.is\_inside} and \code{obs.normal} of the structure are not read. With evolved electrons, \code{obs.has\_T\_e} and \code{obs.T\_e} set the electron temperature inside the body; by default the electrons take the temperature of the charged fluids of the body state. The shape may change with time, but it must not depend on \code{s}: the cell mask, the field and the electrons use the call for $s=0$, while the state itself may differ from fluid to fluid.
 
-\paragraph{How the body acts.} The body is active when \code{config.has\_obstacle} is set, unless the deck removes it with \key{tulip.internal\_bc\_type = none}. Cells inside the body hold the prescribed state. Their flux divergence and sources are not applied, and they are left out of the time-step limit, the stiff integration and the positivity repair. The Riemann problems at the faces between the body and the gas supply the fluxes into the gas: a body whose state is at rest acts as a wall, and a body that holds a dense atmosphere acts as a source of gas. For the radiation the body is opaque. The surface is represented to within one cell, as a staircase; refining the cells near the surface with \code{ProblemTagCell} resolves it better.
+\paragraph{Effect of a body on the gas.} The body is active when \code{config.has\_obstacle} is set, unless the deck removes it with \key{tulip.internal\_bc\_type = none}. Cells inside the body hold the prescribed state. Their flux divergence and sources are not applied, and they are left out of the time-step limit, the stiff integration and the positivity repair. The Riemann problems at the faces between the body and the gas supply the fluxes into the gas: a body whose state is at rest acts as a wall, and a body that holds a dense atmosphere acts as a source of gas. For the radiation the body is opaque. The surface is represented to within one cell, as a staircase; refining the cells near the surface with \code{ProblemTagCell} resolves it better.

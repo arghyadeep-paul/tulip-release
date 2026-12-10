@@ -1,7 +1,7 @@
 \chapter{Implementation Details}
 \label{app:implementation}
 
-The chapters of this guide explain each part of TULIP on its own. This appendix puts the parts together. It gives the order in which a run performs its operations, from start-up to the last step, and says where each part lives in the source code. A user who wants to know exactly what happens to a cell during a step, or which file to read for a detail, will find it here.
+The chapters of this guide explain the parts of TULIP one by one. This appendix shows how they work together. It gives the order in which a run performs its operations, from start-up to the last step, and says where each part lives in the source code. A user who wants to know exactly what happens to a cell during a step, or which file to read for a detail, will find it here.
 
 \section{The source code}
 \begin{center}
@@ -72,13 +72,22 @@ Each stage does the following.
     \item \emph{Face fluxes.} For every face of the level:
     \begin{enumerate}[label=(\alph*)]
         \item the Riemann problem of the plasma as a whole: the fluxes of $\mathbf B_1$ and $\psi$, the Maxwell stress and the magnetic energy (Section~\ref{sec:numerics_overview});
-        \item the HLL flux of every species, from its reconstructed face states. With the pressure split, the pressure leaves the momentum flux of a species and is stored as a stress of its own (Section~\ref{sec:fs_rule});
-        \item with the coupled dissipation, the part of the numerical diffusion of the species masses that acts between coupled species is pooled and given back with the upwind mass fractions, and the result is limited so that no species is emptied (Section~\ref{sec:fs_dissipation});
-        \item with \key{tulip.cell\_trace}, the traces of a cell share the fluxes of the gas they follow (Section~\ref{sec:cell_trace}); then the members of a trace group share the fluxes of their group (Section~\ref{sec:trace_species});
+        \item the HLL flux of every species, from its reconstructed face states. With the pressure split, the pressure is taken out of the momentum flux of a species and stored separately (Section~\ref{sec:fs_pressures});
+        \item with the coupled dissipation, the numerical dissipation of the masses of coupled species is added up and shared among them by mass fraction, and the result is limited so that the densities stay positive (Section~\ref{sec:fs_dissipation});
+        \item with \key{tulip.cell\_trace}, the traces of a cell share the fluxes of the gas they follow (Section~\ref{sec:cell_trace}); then the members of a trace group share the flux of their group (Section~\ref{sec:trace_species});
         \item with evolved electrons, the electron fluxes: the electron number flux $\sum_s(Z_s/m_s)F_{\rho,s}$ carries the electron entropy, and the face electron pressure enters the stress.
     \end{enumerate}
-    With sub-cycling, the fluxes of each stage are also added to the flux registers with the weight $\Delta t/2$, so that the coarser and the finer level can later be made to agree.
-    \item \emph{Right-hand side} $\mathbf R$: the divergence of the fluxes; the magnetic force $-\nabla\cdot\mathsf M$, shared among the ion species by their charge fractions $f_s$ (or among all species by mass with the Lorentz split), and its work; with the ambipolar split, the electron-pressure force on all species by mass; with the pressure split, the sum of the pressure stresses on all species by mass (the remainders of these forces wait for the stiff step, together with the work they would have done); the explicit sources (gravity, body forces, Coriolis force, absorbing layers); with the dual energy, the work $-p\,\nabla\cdot\mathbf u$ of the internal energy; and the shock sensor of the energy correction. Cells inside bodies get a zero right-hand side.
+    With sub-cycling, the fluxes of each stage are also added to the flux registers with the weight $\Delta t/2$, which are used later to correct the coarse cells next to a finer level.
+    \item \emph{Right-hand side} $\mathbf R$, the sum of:
+    \begin{enumerate}[label=(\alph*)]
+        \item the divergence of the fluxes;
+        \item the magnetic force $-\nabla\cdot\mathsf M$ and its work, shared among the ion species by their charge fractions $f_s$, or among all species by mass with the Lorentz split;
+        \item with evolved electrons and at least two species, the force of the electron pressure, shared among all species by mass;
+        \item with the pressure split, the total pressure force, shared among all species by mass;
+        \item the explicit sources: gravity, body forces, the Coriolis force and absorbing layers;
+        \item with the dual energy, the work $-p\,\nabla\cdot\mathbf u$ on the internal energy.
+    \end{enumerate}
+    The remainders of the forces that are split here by mass, and their work, are applied later in the stiff step. The shock sensor of the energy correction is also evaluated here. Cells inside bodies get a zero right-hand side.
     \item \emph{Update} of the species, the field, the electron entropy and the total energy $\mathcal E$.
     \item \emph{Energy correction}: where \key{tulip.energy\_correction} applies, the difference between $\mathcal E$ and the sum of its parts becomes heat (Section~\ref{sec:energy}).
     \item \emph{Positivity repair} (Section~\ref{sec:floors}), \emph{bodies} imposed, and the ghost cells filled again for the next stage.
@@ -89,8 +98,8 @@ Each stage does the following.
 After the finer level has caught up with level $\ell$:
 \begin{enumerate}
     \item \emph{Average down.} Every coarse cell under the finer level takes the average of the fine cells above it: the conserved variables of every species, $\mathbf B_1$ and, with evolved electrons, the electron entropy. The cleaning scalar $\psi$ keeps its own value on each level.
-    \item \emph{Reflux.} The coarse cells next to the finer level receive the difference between the fluxes of the fine faces, summed over the fine steps, and the coarse flux they used. The species and field fluxes are corrected directly. The correction of the Maxwell stress is shared among the species as in the fluid step, by charge fraction or by mass, with its work; the corrections of the electron-pressure stress and of the pressure stresses of the pressure split are given by mass, and the work of their remainders is kept for the second stiff half step.
-    \item \emph{Energy.} The total energy is corrected by the same flux differences, and the energy correction makes the parts agree with it.
+    \item \emph{Reflux.} The coarse cells next to the finer level receive the difference between the fluxes of the fine faces, summed over the fine steps, and the coarse flux they used. The species and field fluxes are corrected directly. The correction of the magnetic force and its work are shared among the species as in the fluid step, by charge fraction or by mass. The corrections of the electron pressure force and of the split pressure forces are shared by mass, and the work of their remainders is applied in the second stiff half step.
+    \item \emph{Energy.} The total energy is corrected by the same flux differences, and the energy correction then turns any difference between it and the sum of its parts into heat (Section~\ref{sec:energy}).
     \item \emph{Repairs.} A species that the reflux left with negative mass takes it back from its neighbours (Section~\ref{sec:amr}); then the bodies are imposed and the positivity repair runs.
 \end{enumerate}
 
@@ -99,8 +108,8 @@ After the finer level has caught up with level $\ell$:
 A stiff half step of level $\ell$ over $\Delta t/2$ does, in this order:
 \begin{enumerate}
     \item in the second half step only: the gyro coupling of the ion species (Section~\ref{sec:gyro});
-    \item with photoionization, the photon transport on the whole hierarchy. Levels coarser than $\ell$, which are in the middle of their own step, enter with densities interpolated linearly in time (Section~\ref{sec:photo});
-    \item with a force split, the remainders of the forces and the withheld work are prepared;
+    \item with photoionization, the photon transport on the whole hierarchy. Levels coarser than $\ell$, which are in the middle of their own step, take part with densities interpolated linearly in time (Section~\ref{sec:photo});
+    \item with a force split, the remainders of the forces are computed, and the work that the fluid step left out is prepared;
     \item CVODE integrates every cell that is not covered by a finer level, is not inside a body and has an active source (Section~\ref{sec:cvode}). All stiff sources of a cell are integrated together, as one system of equations;
     \item in the first half step only: the gyro coupling;
     \item the bodies are imposed and the positivity repair runs.

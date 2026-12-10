@@ -55,7 +55,7 @@ void ProblemSetupPhysics(PhysicsConfig& config) {
 }
 } // namespace Tulip
 \end{lstlisting}
-These choices are part of the compiled problem. Therefore, the input deck read at runtime cannot change them; to change them, edit the file and rebuild. The one exception is the energy routing, which the deck key \key{tulip.energy\_routing} can override.
+These choices are part of the compiled problem. The deck, which is read at run time, cannot change them; to change them, edit the file and rebuild. The one exception is the energy routing, which the deck key \key{tulip.energy\_routing} can override.
 
 \paragraph{Species.} Each call of \code{addSpecies} declares one fluid. Its arguments are:
 \begin{itemize}
@@ -89,7 +89,7 @@ Field of \code{PhysicsConfig} & Module (hooks; section) \\
 \bottomrule
 \end{tabularx}
 \end{center}
-The magnetic field has no switch. It is evolved, with divergence cleaning \citep{dedner2002}, whenever at least one species is charged (it can, however be zero everywhere for pure HD runs); a problem with only neutral species is pure HD.
+The magnetic field has no switch. It is evolved, with divergence cleaning \citep{dedner2002}, whenever at least one species is charged (for a purely hydrodynamic run, it can be set to zero everywhere); a problem with only neutral species is purely hydrodynamic.
 
 \section{Parameters of the problem}
 \label{sec:problem_params}
@@ -114,7 +114,7 @@ At start-up TULIP compares the deck with these declarations. A \code{problem.} k
 const Real rho0 = params.get("rho_0");          // declared keys always have a value
 if (params.has("p_planet")) { ... }             // an optional key
 \end{lstlisting}
-Integer and Boolean keys are stored as numbers (a Boolean as 0 or 1). \code{ProblemParams} is a small fixed-size table that can be copied to the GPU, so every hook can read it, including those that run on the device. Key names are not case-sensitive, and the table holds at most 128 keys. Text values, from keys declared with \code{declareString}, are not in the table. Code that runs on the host reads them through AMReX's \code{ParmParse}. The device side of such keys will be supported at a later release:
+Integer and Boolean keys are stored as numbers (a Boolean as 0 or 1). \code{ProblemParams} is a small fixed-size table that can be copied to the GPU, so every hook can read it, including those that run on the device. Key names are not case-sensitive, and the table holds at most 128 keys. Text values, from keys declared with \code{declareString}, are not in the table. Code that runs on the host reads them through AMReX's \code{ParmParse}. They are not yet available in hooks that run on the device:
 \begin{lstlisting}[language=C++]
 std::string profile;  amrex::ParmParse("problem").query("profile", profile);
 \end{lstlisting}
@@ -134,14 +134,14 @@ void ProblemInitCell(Real x, Real y, Real z, int s,
     mag.Bx = 0.0;  mag.By = 1.0;  mag.Bz = 0.0;  mag.psi = 0.0;
 }
 \end{lstlisting}
-\code{(x, y, z)} is the centre of the cell ($z=0$ in 2D; $y=z=0$ in 1D). The hook fills \code{prim}, the density, velocity and pressure of species \code{s}, and \code{mag}, the magnetic field and the cleaning potential $\psi$. The field is shared by all species, so only the call with $s=0$ sets it. A species that is absent from a cell gets $\rho=0$; an exact vacuum is allowed for a particular species but has only partiallybe tested. A species with a positive density needs a positive pressure. The electron density then follows from quasi-neutrality, $n_e=\sum_sZ_sn_s$ (it is never set by hand). The meaning of \code{prim.pressure} depends on the electron model:
+\code{(x, y, z)} is the centre of the cell ($z=0$ in 2D; $y=z=0$ in 1D). The hook fills \code{prim}, the density, velocity and pressure of species \code{s}, and \code{mag}, the magnetic field and the cleaning potential $\psi$. The field is shared by all species, so only the call with $s=0$ sets it. A species that is absent from a cell gets $\rho=0$; an exact vacuum of a species is allowed, but has been tested only partially. A species with a positive density needs a positive pressure. The electron density then follows from quasi-neutrality, $n_e=\sum_sZ_sn_s$ (it is never set by hand). The meaning of \code{prim.pressure} depends on the electron model:
 \begin{itemize}
     \item with the models \code{None} and \code{EqualTemperature}, it is the full pressure of the fluid, which for \code{EqualTemperature} includes the pressure of its electrons, $(1+Z_s)n_sT$;
     \item with \code{Evolved} it is the pressure of the ions alone; the electron temperature comes from the separate hook \code{ProblemInitElectronTemperature}, whose default gives the electrons the temperature of the ions.
 \end{itemize}
 With a background field (\code{enable\_background\_field}), \code{mag} is the evolved part $\mathbf B_1$ of the field, not the total.
 
-\paragraph{Rules for device hooks (GPU compatible functions).} \code{ProblemInitCell} carries the mark \code{AMREX\_GPU\_HOST\_DEVICE}. Hooks with this mark run inside the cell loops of the solver, which a GPU build executes on the device. Such a hook may use only its arguments and code that can run on the device: no \code{std::string} or \code{std::vector}, no memory allocation, no printing and no calls to functions that exist only on the host. Parameters come from \code{params}. A CPU build would accept more, but a problem that keeps to these rules builds for a GPU without change. The device hooks by default are those that set the state of cells e.g., (\code{ProblemInitCell}, \code{ProblemUserBoundary}, \code{ProblemObstacle}, \code{ProblemAbsorbingTarget} and \code{ProblemBackgroundField}), the refinement criterion \code{ProblemTagCell}, the body force \code{ProblemBodyForce}, the collision frequency \code{ProblemCollisionRate}, the electron temperature at the start and at the boundaries (\code{ProblemInitElectronTemperature} and \code{ProblemUserBoundaryElectronTemperature}), and the photon flux that enters the domain, \code{ProblemPhotoInflowFlux}.
+\paragraph{Rules for device hooks (GPU compatible functions).} \code{ProblemInitCell} carries the mark \code{AMREX\_GPU\_HOST\_DEVICE}. Hooks with this mark run inside the cell loops of the solver, which a GPU build executes on the device. Such a hook may use only its arguments and code that can run on the device: no \code{std::string} or \code{std::vector}, no memory allocation, no printing and no calls to functions that exist only on the host. Parameters come from \code{params}. A CPU build would accept more, but a problem that keeps to these rules builds for a GPU without change. The device hooks are those that set the state of cells (\code{ProblemInitCell}, \code{ProblemUserBoundary}, \code{ProblemObstacle}, \code{ProblemAbsorbingTarget} and \code{ProblemBackgroundField}), the refinement criterion \code{ProblemTagCell}, the body force \code{ProblemBodyForce}, the collision frequency \code{ProblemCollisionRate}, the electron temperature at the start and at the boundaries (\code{ProblemInitElectronTemperature} and \code{ProblemUserBoundaryElectronTemperature}), and the photon flux that enters the domain, \code{ProblemPhotoInflowFlux}.
 
 \section{The refinement criterion: \texttt{ProblemTagCell}}
 \label{sec:tagging}

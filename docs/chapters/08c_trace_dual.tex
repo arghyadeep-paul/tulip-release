@@ -1,75 +1,79 @@
 \chapter{Trace Species and Dual Energy}
 \label{ch:trace_dual}
 
-Some species make up only a tiny part of the gas, either everywhere or in some regions: an excited state of helium, say, or a minor ion in the shadow of a planet. The velocity and the temperature of such a species are ratios of its momentum and energy to its density, and all three are small leftovers of large fluxes. These values carry no physics, yet the fluxes, the forces and the rate coefficients of the stiff step are computed from them, and meaningless values can stop a run. Cold, hypersonic gas has a related problem: its thermal energy is a small difference of two large energies. This chapter describes four features that deal with these cases: static trace species, traces of the cell, negligible species in the stiff step, and the dual energy. All four conserve mass, momentum and total energy exactly. Three of them are off by default; the rule for negligible species is always on, but acts only on species below $10^{-19}$ of the mass of a cell.
+Two situations are difficult for any code of this kind. The first is a species that makes up only a tiny part of the gas, such as an excited state of helium, or a minor ion in the shadow of a planet. The code obtains the velocity and the temperature of a species by dividing its momentum and its energy by its density. If all three are tiny, small numerical errors in them give a meaningless velocity and temperature. The fluxes, the forces and the rate coefficients are then computed from meaningless values, and the run can stop.
+
+The second situation is cold gas that moves at many times its sound speed. Almost all of its energy is kinetic. The thermal energy is the small difference between the total and the kinetic energy, and again small errors can make it meaningless.
+
+This chapter describes four features for these situations. Static trace species and traces of the cell let a minor species move with a more abundant gas. A rule for negligible species protects the stiff step. The dual energy keeps a separate record of the thermal energy. All four conserve mass, momentum and total energy exactly. Three of them are off by default. The rule for negligible species is always on, but it acts only on species below $10^{-19}$ of the mass of a cell.
 \begin{center}
 \small
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.36\textwidth}>{\raggedright\arraybackslash}p{0.11\textwidth}X@{}}
 \toprule
 Setting & Default & Meaning \\
 \midrule
-\code{trace = <parent>} (chemistry file, \code{[species]} block) & -- & the species is a static trace of the full fluid \code{<parent>} (Section~\ref{sec:trace_species}) \\
-\key{tulip.cell\_trace} & 0 & numerical threshold $f$ of the traces of the cell (Section~\ref{sec:cell_trace}); 0: off \\
-\code{TULIP\_NEGLIGIBLE\_FRACTION\_LO}, \code{\_HI} (\file{Config.H}) & $10^{-21}$, $10^{-19}$ & limits of the negligible species of the stiff step (Section~\ref{sec:negligible_species}) \\
+\code{trace = <parent>} (chemistry file, \code{[species]} block) & -- & the species is a static trace of the fluid \code{<parent>} (Section~\ref{sec:trace_species}) \\
+\key{tulip.cell\_trace} & 0 & the mass fraction $f$ below which a species becomes a trace of the cell (Section~\ref{sec:cell_trace}); a numerical choice; 0: off \\
+\code{TULIP\_NEGLIGIBLE\_FRACTION\_LO}, \code{\_HI} (\file{Config.H}) & $10^{-21}$, $10^{-19}$ & the mass fractions between which a species becomes negligible in the stiff step (Section~\ref{sec:negligible_species}) \\
 \key{tulip.dual\_energy} & 0 & dual energy (Section~\ref{sec:dual_energy}), meant to be used with the default energy correction, \code{shocks} \\
-\key{tulip.dual\_energy\_select} & $10^{-3}$ & numerical threshold $\eta_1$ \citep{bryan1995} \\
-\key{tulip.dual\_energy\_sync} & 0.1 & numerical threshold $\eta_2$ \citep{bryan1995} \\
+\key{tulip.dual\_energy\_select} & $10^{-3}$ & threshold $\eta_1$ of the dual energy, a numerical choice \citep{bryan1995} \\
+\key{tulip.dual\_energy\_sync} & 0.1 & threshold $\eta_2$ of the dual energy, a numerical choice \citep{bryan1995} \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-% =====================================================================================================
-\section{Trace species}
+\section{Static trace species}
 \label{sec:trace_species}
-% =====================================================================================================
-\paragraph{Declaration.} A species is a trace of a parent fluid if its \code{[species]} block of the chemistry file has the key \code{trace = <name of the parent>} (\code{PhysicsConfig::addSpecies} takes the name as its last argument). The parent must be a full fluid with the same adiabatic index and the same charge class (charged with charged, neutral with neutral) as the trace; the start-up checks stop the run otherwise. A species without the key is a full fluid.
+A static trace is a species that shares the velocity and the temperature of a more abundant fluid, its \emph{parent}, everywhere in the domain. Metastable helium, for example, can be a trace of ground-state helium. To declare a trace, add the key \code{trace = <name of the parent>} to its \code{[species]} block in the chemistry file, or give the name of the parent as the last argument of \code{PhysicsConfig::addSpecies}. The parent must not be a trace itself, and it must have the same adiabatic index as the trace. Both must be charged, or both neutral. Otherwise the run stops at start-up.
 
-\paragraph{Group.} The parent and its traces form a \emph{group}. Every member remains a species of its own in the state, so the sources, the chemistry, the charges and the plotfiles see the same species as without traces. The group has one velocity and one temperature,
+A parent and its traces form a \emph{group}. Each member still has its own density, so the chemistry, the source terms and the plotfiles see it as a species of its own. Only the velocity and the temperature are common to the group:
 \begin{equation}
-\mathbf u_g=\frac{\sum_j\mathbf m_j}{\sum_j\rho_j},\qquad T_g=\frac{\sum_jE_j-\tfrac12\rho_gu_g^2}{\sum_jC_j},\qquad C_j=\frac{\tau_j\rho_j}{m_j(\gamma-1)},
+\mathbf u_g=\frac{\sum_j\mathbf m_j}{\sum_j\rho_j},\qquad T_g=\frac{\sum_jE_j-\tfrac12\rho_gu_g^2}{\sum_jC_j},\qquad C_j=\frac{\tau_j\rho_j}{m_j(\gamma-1)} .
 \end{equation}
-($\tau_j$ the thermal particles per heavy particle, $m_j$ the particle mass), and the momentum and energy of a member are $\rho_j\mathbf u_g$ and $C_jT_g+\tfrac12\rho_ju_g^2$. A trace therefore has no velocity or temperature of its own.
+The common velocity is the total momentum of the group divided by its total density $\rho_g=\sum_j\rho_j$. The common temperature is the thermal energy of the group, which is its total energy minus the kinetic energy of the common motion, divided by its heat capacity. The heat capacity $C_j$ of a member depends on its particle mass $m_j$ and on $\tau_j$, the number of particles per heavy particle that share its temperature. Each member then has the momentum $\rho_j\mathbf u_g$ and the energy $C_jT_g+\tfrac12\rho_ju_g^2$.
 
-\paragraph{Fluxes.} The flux of the group is the sum of the fluxes of its members (mass, momentum and energy), and it is returned to the members with the mass fractions $X_j=\rho_j/\sum_k\rho_k$ of the face state upwind of the mass flux of the group (the mean of the two sides where the flux vanishes): the consistent multi-fluid advection of \citet{plewa1999}. The fractions lie between 0 and 1 and sum to 1, so the sums over the group, and with them the conservation of mass, momentum and energy, are unchanged.
+\paragraph{Keeping the velocity and temperature common.} TULIP brings the members of every group to the common velocity and temperature each time the state has changed: after every stage of the fluid step, after the stiff half steps, at start-up and after a restart, and in the ghost cells. This happens before the positivity repair (Section~\ref{sec:floors}) and conserves the momentum and energy of the group to round-off. If the stiff step has set the members in motion relative to each other, for example by friction with other fluids, the kinetic energy of that motion becomes heat. Only a group without positive thermal energy is left to the positivity repair first, and is brought to a common state afterwards.
 
-\paragraph{Common state.} After every update of a level (fluid stages, stiff half steps, start-up, restart) and in the ghost cells after every fill, the members of every group are brought to the common velocity and temperature, before the positivity repair; momentum and energy of the group are conserved to round-off. Relative motion that the stiff step produces (friction against other fluids) is merged into the group, and its kinetic energy becomes thermal energy of the group. Only a group whose own thermal energy is not positive is left to the positivity repair (Section~\ref{sec:floors}) and is unified again after it.
+\paragraph{Fluxes.} The fluxes of the members are added up to the flux of the group. Each member then receives a share of it equal to its mass fraction in the group on the upstream side of the face, or the mean of both sides if there is no flow \citep{plewa1999}. The mass fractions add up to one, so the group as a whole, and with it mass, momentum and energy, is conserved.
 
-\paragraph{Forces and sources of the stiff step.} The pressure force of a group, the sum of the forces of its members, is shared among them by mass (Chapter~\ref{ch:force_split}), so their remainder in the force split is zero. Charge-dependent forces (Lorentz force, electron pressure) act on each member with its own charge-to-mass ratio. The momentum and energy sources that collisions, reactions and photoionization book on a trace belong to its group: a trace keeps the momentum and energy of the mass it gains or loses, at the specific values of its parent, and the rest of its sources goes to the parent. The totals are unchanged.
+\paragraph{Forces and sources.} The pressure forces of the members are added up and shared among them by mass, so in the force split (Chapter~\ref{ch:force_split}) no member is pushed relative to the others. The forces of the magnetic field and of the electron pressure act on each member according to its own charge and mass. Collisions, reactions and photoionization can also give momentum and energy to a trace. The trace keeps only the momentum and energy that belong to the mass it gains or loses, computed with the velocity and energy per unit mass of the parent. The rest is given to the parent, so the totals do not change.
 
-\paragraph{What is lost.} Only the motion of a trace relative to its parent: streaming along the field, diffusion driven by gravity or the electron pressure, effects on the scale of the ion inertial length. Across the field ions of every charge-to-mass ratio drift with the same $\mathbf E\times\mathbf B$ velocity. The approximation holds where the friction between trace and parent is fast compared with the flow; in a collisionless plasma the species must remain full fluids.
+\paragraph{What is neglected.} A trace cannot move relative to its parent. It does not stream ahead along the magnetic field, it does not separate under gravity or the electron pressure, and effects on the scale of the ion inertial length are lost. The motion of ions across the field is not affected, since all ions drift across it with the same $\mathbf E\times\mathbf B$ velocity. The approximation is good where friction between the trace and its parent is fast compared with the flow. In a plasma without collisions, the species must be full fluids.
 
-% =====================================================================================================
 \section{Traces of the cell}
 \label{sec:cell_trace}
-% =====================================================================================================
-\paragraph{What.} A static trace is declared once for the whole domain. A \emph{trace of the cell} is decided in every cell and at every update: with \key{tulip.cell\_trace}~$=f>0$, a species (or a static trace group as a whole) that holds less than the fraction $f$ of the cell's mass becomes a passenger of a gas $V$ of that cell: of the other species of its own \emph{charge class} (ions with ions, neutrals with neutrals) where the cell has abundant members of that class, and of the whole gas where it has none. Traces $T$ and the rest $R$ of $V$ (the members above $f$) take the velocity of $V$ and mix thermally,
+Some species are abundant in one part of the domain and almost absent in another. Protons, for example, dominate a stellar wind but are very rare in the shadow of a planet. Such a species cannot be a static trace. With \key{tulip.cell\_trace}~$=f>0$, TULIP instead decides in every cell, at every update. Where a species holds less than the fraction $f$ of the mass of the cell, it becomes a \emph{trace of the cell} and moves with the more abundant gas there. A static group counts as one species in this decision.
+
+The gas that a trace follows depends on its charge. An ion follows the other ions of the cell, and a neutral follows the other neutrals, provided that some of them are abundant. Otherwise the trace follows the whole gas. The reason is the magnetic field. Ions drift across the field with the $\mathbf E\times\mathbf B$ velocity and neutrals do not, so a minor ion that followed the whole gas would be dragged across the field by the neutrals. All ions have the same $\mathbf E\times\mathbf B$ velocity, whatever their charge and mass, so a minor ion can safely follow the other ions. Where no ion is abundant, as in the shadowed, neutral atmosphere of a planet, collisions dominate and the ions move with the whole gas anyway.
+
+Let $V$ be the gas that is followed, the traces included, $T$ the traces in it and $R$ the rest, the abundant species. All of them take the velocity of $V$, and the traces also take a common temperature $T^*$:
 \begin{equation}
-\mathbf u^*=\frac{\sum_{s\in V}\mathbf m_s}{\sum_{s\in V}\rho_s},\qquad T^*=\frac{E_{\rm th}}{C_T+C_R},
+\mathbf u^*=\frac{\sum_{s\in V}\mathbf m_s}{\sum_{s\in V}\rho_s},\qquad T^*=\frac{E_{\rm th}}{C_T+C_R}.
 \end{equation}
-where $E_{\rm th}$ is the thermal energy of traces and rest together, including the kinetic energy of their relative motion that is removed. Every trace takes $T^*$, and the members of the rest keep their temperature ratios. $T^*$ lies between the old temperatures and is positive; for a true trace ($C_T\ll C_R$) it is the temperature of the rest. Mass, momentum and energy of the cell are conserved to round-off. The rule acts at three places, all with the same decision:
+$E_{\rm th}$ is the thermal energy of $V$, including the kinetic energy that is turned into heat when all velocities become equal, and $C_T$ and $C_R$ are the heat capacities of $T$ and $R$. $T^*$ is therefore the temperature that the gas would have if it were fully mixed. The abundant species keep the ratios between their temperatures. If there is very little of the trace, $T^*$ is simply the temperature of the abundant gas. Mass, momentum and energy of the cell are conserved to round-off.
+
+TULIP applies this in three places, with the same decision each time:
 \begin{itemize}[leftmargin=*]
-\item \emph{state}: after every update of a level, again after a positivity repair, and in the ghost cells after every fill;
-\item \emph{transport}: at every face where the species is a trace of the cell upwind of the total mass flux, its fluxes are its upwind mass fraction of the fluxes of the gas it follows \citep{plewa1999}, and the rest takes the remainder. A trace therefore cannot carry more out of a cell than its fraction of the gas that leaves it;
-\item \emph{stiff step}: it gets the mass share of the pressure-split force of its rest, so its remainder against that gas is zero (Chapter~\ref{ch:force_split}). Its own collision and reaction rates are kept.
+\item \emph{To the state}, after every update of a level, once more after a positivity repair, and in the ghost cells.
+\item \emph{To the fluxes.} At a face where the species is a trace on the upstream side, its fluxes are its mass fraction times the fluxes of the gas it follows \citep{plewa1999}. The rest of those fluxes belongs to the abundant species. A trace can then never leave a cell faster than the gas it follows.
+\item \emph{In the stiff step.} The pressure force on the gas it follows is shared by mass, so the trace is not pushed relative to that gas (Chapter~\ref{ch:force_split}). Its own collision and reaction rates are kept.
 \end{itemize}
 
-\paragraph{Why its own charge class.} An ion drifts with $\mathbf E\times\mathbf B$ and along the field, a neutral does not. A minor ion that followed the whole gas would be pulled across the field with the neutrals. All ions share the $\mathbf E\times\mathbf B$ drift whatever their charge-to-mass ratio, so a minor ion follows the ions. Where the cell has no abundant ion (the neutral, shadowed atmosphere of a planet), the ions are collision-dominated and follow the whole gas.
-
-\paragraph{What is kept and what is lost.} The forces on a trace of the cell are computed with its own charge-to-mass ratio, and their momentum is not lost: when the trace is put on the velocity of its gas, the difference goes to the rest of that gas. A trace also keeps its charge in the electron density and the current. What is lost is its \emph{own} acceleration relative to the gas it follows; friction removes such a drift where $\nu\Delta t\gg1$, and the rule is an approximation of that limit and nothing else.
+\paragraph{What is kept and what is neglected.} The forces on a trace of the cell are still computed with its own charge and mass. The velocity that they give it relative to the gas it follows is then removed, and the corresponding momentum is given to the abundant species, so no momentum is lost. The trace also still counts in the electron density and the current. What is neglected is the motion of the trace relative to the gas it follows. Where collisions are frequent, $\nu\Delta t\gg1$, friction would remove this motion anyway, and the approximation is valid only there.
 
 \begin{caution}
-Do not use \key{tulip.cell\_trace} where a minor species' motion relative to its class is the physics: a minor ion accelerated along the field by the ambipolar electric field in a collisionless wind, ambipolar or gravitational diffusion, streaming along the field, a collisionless plasma, or any case with $\nu\Delta t\lesssim1$ in the cells concerned. There the species must remain a full fluid at every fraction: lower $f$ below the fractions at which it matters in those regions, or leave the key at 0.
+Do not use \key{tulip.cell\_trace} if the motion of a minor species relative to the gas it would follow is part of the problem you study. Examples are a minor ion accelerated along the field by the ambipolar electric field in a collisionless wind, ambipolar or gravitational diffusion, streaming along the field, a collisionless plasma, and any case with $\nu\Delta t\lesssim1$ in the cells concerned. In these cases, set $f$ below the mass fractions of the species in the regions where its motion matters, or leave the key at 0.
 \end{caution}
 
-\paragraph{When to enable it.} When, at the same time,
+\paragraph{When to enable it.} Use it when all three of these conditions hold:
 \begin{enumerate}[leftmargin=*]
-\item a species is abundant somewhere and orders of magnitude below the other species elsewhere (ionization fronts, shadows, chemical fronts, composition contacts), so that it cannot be a static trace;
-\item it is collisionally coupled to the gas it would follow in the cells where it is tiny ($\nu\Delta t\gg1$; the diagnostic of the force split, \key{tulip.warnings}, reports $\nu\Delta t$ per level); and
-\item one of these symptoms occurs: positivity repairs of a minor species at every step; a minor species drifting at speeds unrelated to the flow; stiff-integration failures whose largest error estimate (printed by the failure message, Section~\ref{sec:log}) is the energy or momentum of a minor species.
+\item A species is abundant in some places and orders of magnitude rarer in others (across an ionization or chemical front, in a shadow, at the boundary between two gases), so that it cannot be a static trace.
+\item In the cells where it is rare, collisions couple it to the gas it would follow ($\nu\Delta t\gg1$). With \key{tulip.warnings = 1}, the diagnostic of the force split reports $\nu\Delta t$ for each level.
+\item The run shows one of these symptoms: positivity repairs of a minor species at every step, a minor species that drifts at speeds unrelated to the flow, or failures of the stiff integration in which the energy or momentum of a minor species has the largest error estimate. The failure message prints this estimate (Section~\ref{sec:log}).
 \end{enumerate}
-For example, in a three-dimensional model of hydrogen--helium escape run without the rule, He$^+$ drifted at 4~km\,s$^{-1}$ relative to the gas at $3\times10^{-8}$ of the cell's mass, and night-side H$^+$ was cooled to 17~K by the work of its pressure-split remainder, after which its Coulomb rates ($\propto T^{-3/2}$) made the stiff integration fail.
+For example, a three-dimensional model of hydrogen--helium escape was first run without this option. He$^+$ drifted at 4~km\,s$^{-1}$ relative to the gas where it held only $3\times10^{-8}$ of the mass. On the night side, the pressure force of the stiff step cooled the rare H$^+$ ions to 17~K. Coulomb collisions are faster at lower temperature ($\propto T^{-3/2}$), and at 17~K they became so fast that the stiff integration failed.
 
-\paragraph{Choosing $f$.} $f$ must lie below the mass fraction at which the species' own dynamics matter and above the fractions of the cells with the symptoms; the escape model above uses $f=10^{-4}$ (minor ions at $10^{-8}$ to $10^{-30}$ of the gas in the shadow, at least $10^{-2}$ where they matter). It should be below \key{tulip.pressure\_split\_trace} ($10^{-2}$; Chapter~\ref{ch:force_split}): between the two a species keeps its own velocity and temperature but its pressure force is bounded. The result of interest should not change when $f$ is lowered by a decade (check on a short run). The cost is negligible against the stiff step.
+\paragraph{Choosing $f$.} Choose $f$ between two values: above the mass fractions of the cells that cause trouble, and below the mass fraction at which the motion of the species matters. The escape model above uses $f=10^{-4}$. In its shadow the minor ions hold $10^{-8}$ to $10^{-30}$ of the mass, and where they matter they hold at least $10^{-2}$. Choose $f$ also below \key{tulip.pressure\_split\_trace} ($10^{-2}$). Between these two values, a species keeps its own velocity and temperature, and only its pressure force is limited (Section~\ref{sec:fs_pressures}). To check the choice, make a short run with $f$ ten times smaller: the result of interest should not change. The cost of the option is negligible compared with that of the stiff step.
 
 \begin{table}[ht]
 \centering\small
@@ -80,45 +84,61 @@ For example, in a three-dimensional model of hydrogen--helium escape run without
  & static trace (\code{trace = <parent>}) & trace of the cell (\key{tulip.cell\_trace}) \\
 \midrule
 decided & once, in the chemistry file & in every cell, at every update \\
-follows & its parent fluid & the rest of its charge class in the cell (the whole gas where the class has no abundant member) \\
-mass fluxes & shares of the group's flux & shares of the flux of the gas it follows (upwind of the face) \\
+follows & its parent fluid & the abundant ions (if it is an ion) or neutrals (if it is a neutral) of the cell, or the whole gas if there are none \\
+fluxes & a share of the flux of its group & a share of the flux of the gas it follows \\
 use for & a species that is everywhere a small part of one fluid (He(2$^3$S) in He, He$^{++}$ in H$^+$) & a species that is abundant somewhere and negligible elsewhere (He$^+$, H$^+$) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-% =====================================================================================================
 \section{Negligible species in the stiff step}
 \label{sec:negligible_species}
-% =====================================================================================================
-A species at a tiny fraction of the mass of a cell, typically at the density floor, has no meaningful velocity or temperature, yet the collision and reaction rates depend on them. In one model, a species at $6\times10^{-35}$ of the mass of a cell received a collisional energy rate of order one, and the integration failed. In the right-hand side of the stiff step such a species keeps the momentum and energy of the mass it gains or loses at the specific values of the rest of the gas, and passes its other momentum and energy sources on to the other species, in proportion to their mass (momentum) and to their heat capacity (energy). The totals are unchanged, and its mass sources are untouched. The switch is smooth: the fraction handed over is
+A species can be so rare in a cell, for example at the density floor, that its velocity and temperature mean nothing at all. The rates of its collisions and reactions depend on them nevertheless. In one model, collisions heated a species that held $6\times10^{-35}$ of the mass of a cell at a rate of order one in code units, and the stiff integration failed.
+
+In the stiff step, TULIP therefore treats such a species as follows. The mass that the species gains or loses carries the velocity and the energy per unit mass of the rest of the gas. All other momentum and energy that collisions and reactions would give to the species goes to the other species instead: the momentum in proportion to their mass, the energy in proportion to their heat capacity. The totals do not change, and the reactions still change the mass of the species as usual.
+
+A sharp threshold would change the rates suddenly when a species crosses it, and the error control of CVODE would fail. The fraction $w$ that is passed on to the other species therefore changes gradually, from 1 at the mass fraction $X_{\rm lo}$ to 0 at $X_{\rm hi}$. It follows a smooth cubic curve in the logarithm of the mass fraction:
 \begin{equation}
-w=1-t^2(3-2t),\qquad t=\frac{\log_{10}(\rho_s/\rho)-\log_{10}X_{\rm lo}}{\log_{10}X_{\rm hi}-\log_{10}X_{\rm lo}}\ \text{clipped to}\ [0,1].
+w=1-t^2(3-2t),\qquad t=\frac{\log_{10}(\rho_s/\rho)-\log_{10}X_{\rm lo}}{\log_{10}X_{\rm hi}-\log_{10}X_{\rm lo}},
 \end{equation}
-A sharp threshold would make the rates jump whenever a species crosses it during a step, and the error test of the integration would fail. The limits are compile-time constants, $X_{\rm lo}=10^{-21}$ and $X_{\rm hi}=10^{-19}$ by default; a problem sets them at the top of its \file{Config.H} (Section~\ref{sec:config_h}),
+with $t$ set to 0 below $X_{\rm lo}$ and to 1 above $X_{\rm hi}$. The two limits are $X_{\rm lo}=10^{-21}$ and $X_{\rm hi}=10^{-19}$. A problem can change them at the top of its \file{Config.H} (Section~\ref{sec:config_h}):
 \begin{lstlisting}
 #define TULIP_NEGLIGIBLE_FRACTION_LO 1.0e-25
 #define TULIP_NEGLIGIBLE_FRACTION_HI 1.0e-23
 \end{lstlisting}
-and $X_{\rm lo}=0$ switches the rule off. They must lie well above the positivity floor relative to a cell of order one, and well below any fraction at which a species' own dynamics matter; a problem that lowers \code{TULIP\_POSITIVITY\_FLOOR} moves them accordingly.
+Setting $X_{\rm lo}=0$ switches the rule off. The limits must lie well above the positivity floor (compared with a cell of density one) and well below any mass fraction at which the species matters. A problem that lowers \code{TULIP\_POSITIVITY\_FLOOR} should lower them too.
 
-% =====================================================================================================
 \section{Dual energy}
 \label{sec:dual_energy}
-% =====================================================================================================
-\paragraph{Why.} The energy of a species is the total energy $E=e+\tfrac12\rho u^2$. In cold, hypersonic gas the thermal part $e=E-\tfrac12\rho u^2$ is a small difference of large numbers: at Mach 60 it is below $10^{-3}$ of $E$, below the truncation error of $E$, so it can be negative or far too small (positivity repairs, ions at $10^{-5}$~K next to neutrals at $10^3$~K).
+TULIP evolves the total energy $E=e+\tfrac12\rho u^2$ of every species and obtains the thermal energy as the difference $e=E-\tfrac12\rho u^2$. In cold gas at high Mach number, this is a small difference of two large numbers. At Mach 60 the thermal energy is less than $10^{-3}$ of the total energy, which is smaller than the truncation error of the total energy. The result can be negative or far too small, and then the positivity repair has to act, or ions at $10^{-5}$~K appear next to neutrals at $10^3$~K.
 
-\paragraph{Scheme} \citep{bryan1995}. With \key{tulip.dual\_energy = 1} every species carries its internal energy density $e$ as a sixth component of its state, advanced by
+With \key{tulip.dual\_energy = 1}, TULIP evolves a second, separate value of the thermal energy for every species \citep{bryan1995}. It is carried with the gas and changed by compression and expansion:
 \begin{equation}
-\partial_te+\nabla\!\cdot(e\mathbf u)=-p\,\nabla\!\cdot\mathbf u,
+\partial_te+\nabla\!\cdot(e\mathbf u)=-p\,\nabla\!\cdot\mathbf u .
 \end{equation}
-with the limited $e$ on both faces, upwind by the face velocity of the mass flux of the species. The heating of the stiff step, of the energy correction, of the gyro coupling and of the divergence cleaning is added to it. At a coarse--fine boundary the reflux corrects both the flux $e\mathbf u$ and the work term. With \key{tulip.plot\_primitives\_only = 0} plotfiles contain $e$ of every species (\code{<species>\_eint}), and a restart reads it back; from a plotfile without it, $e=E-\tfrac12\rho u^2$. Restart points of a run with the dual energy should therefore be written with \code{plot\_primitives\_only = 0}.
+The flux of $e$ uses the reconstructed value on the upstream side of each face and the velocity of the mass flux. The heat from the stiff step, the energy correction, the gyro coupling and the divergence cleaning is added to $e$ as well. At the boundary of a finer level, refluxing corrects both the flux $e\mathbf u$ and the work $-p\,\nabla\!\cdot\mathbf u$.
 
-\paragraph{Selection} (\citealt{bryan2014}, Sect.~4.1.1). The total energy $E$ is never replaced: it stays the conserved variable, and the selection decides only which energy gives the pressure and the temperature. Every conversion to primitive variables uses
+There are now two values of the thermal energy, and each is better in a different situation:
 \begin{itemize}[leftmargin=*]
-\item $e$, where $E-\tfrac12\rho u^2<\eta_1E$ (\key{tulip.dual\_energy\_select}) or is not positive, and $e>0$;
-\item $E-\tfrac12\rho u^2$ otherwise.
+\item The difference $E-\tfrac12\rho u^2$ is accurate unless the thermal energy is only a tiny part of the total. It also gives the right temperature behind a shock. A shock turns kinetic energy into heat without changing the total energy, so when the kinetic energy drops, the difference grows by exactly that heat.
+\item The separate $e$ is accurate in cold, fast gas. Its equation, however, contains only the heating and cooling by smooth compression and expansion, and misses the additional heat that a shock produces.
 \end{itemize}
-After every update $e$ is set to $E-\tfrac12\rho u^2$ where that is at least $\eta_2E$ (\key{tulip.dual\_energy\_sync}), so that shock heating, which only the total energy gets right, reaches $e$; between the two thresholds the pressure comes from $E$ and $e$ is advanced on its own. Bryan et al.\ compare with the largest $E$ of the cell and its neighbours; TULIP uses the cell's own $E$. Where $e$ gives the pressure, the difference $E-\tfrac12\rho u^2-e$ stays in $E$ and is released at the next synchronization, so the total energy is conserved exactly. A trace group selects with its totals and uses the single threshold $\eta_1$. Both thresholds are numerical. Use the key with \code{energy\_correction = shocks}, which keeps the thermal energy of shocks right.
+TULIP combines them as \citet[Sect.~4.1.1]{bryan2014} do:
+\begin{itemize}[leftmargin=*]
+\item \emph{Which value gives the pressure.} Where the difference is at least the fraction $\eta_1$ of $E$ (\key{tulip.dual\_energy\_select}), the pressure and the temperature come from the difference. Where it is smaller or negative, they come from $e$, if $e>0$.
+\item \emph{When $e$ is reset.} After every update, where the difference is at least the fraction $\eta_2$ of $E$ (\key{tulip.dual\_energy\_sync}), $e$ is set equal to it. Behind a shock, for example, the gas is hot and the difference is large, so $e$ is replaced by the difference and then includes the heat of the shock.
+\end{itemize}
+Between the two thresholds, the pressure comes from the difference, and $e$ evolves on its own. Both thresholds are numerical choices. Bryan et al.\ compare with the largest $E$ in the cell and its neighbours, while TULIP uses the $E$ of the cell itself. A trace group uses its total energies in this comparison, and the single threshold $\eta_1$.
 
-\paragraph{Tests.} These test problems are not part of the distribution. A cold slab ($T=0.1$) moving at Mach 77 through a thin warm gas: without the dual energy, 320 positivity repairs and a core cell at $T=0.170$; with it, no repair and $T=0.1000$ in every core cell. A Sod tube at rest agrees with the key off to $10^{-5}$. A smooth sound wave at Mach 77 and 232 is as accurate without the key: the scheme matters at sharp edges of cold, fast gas. With $\eta_1=0$, $\eta_2=1$ (the advanced $e$ never replaced) the difference of the two energy equations converges at second order (two fluids with friction through a refined band: $4.9\times10^{-4}$, $1.6\times10^{-4}$, $4.0\times10^{-5}$ at 32, 64, 128 cells). For trace species with refinement (a heavy trace disc at Mach $\sim$70 in a cold light gas, two levels regridded every two steps) the members keep one velocity to $3\times10^{-16}$ and one temperature to $8\times10^{-12}$ on all levels, and mass, momentum and energy are conserved to $3\times10^{-14}$, with and without the dual energy. The unit tests of \file{tests/test\_trace\_species.cpp} check the groups, the common state and the traces of the cell.
+The total energy $E$ is never replaced, so it is conserved exactly. Where $e$ gives the pressure, the small mismatch between the two values stays in $E$, and it turns into heat when $e$ is next reset. Use the dual energy together with \code{energy\_correction = shocks}, which gives the right heating at shocks.
+
+\paragraph{Plotfiles and restarts.} With \key{tulip.plot\_primitives\_only = 0}, the plotfiles contain $e$ of every species (\code{<species>\_eint}), and a restart reads it. From a plotfile without it, a restart uses $E-\tfrac12\rho u^2$. Runs with the dual energy should therefore write their plotfiles with \code{plot\_primitives\_only = 0}.
+
+\paragraph{Tests.} These test problems are not distributed with TULIP.
+\begin{itemize}[leftmargin=*]
+\item \emph{Cold, fast gas.} A cold slab ($T=0.1$) moves at Mach 77 through a thin, warm gas. Without the dual energy, there are 320 positivity repairs, and one cell inside the slab reaches $T=0.170$. With it, there is no repair, and every cell inside the slab keeps $T=0.1000$.
+\item \emph{Cases that need no dual energy.} A shock tube at rest gives the same result with and without it, to $10^{-5}$. A smooth sound wave at Mach 77 or 232 is equally accurate without it: the dual energy matters at the sharp edges of cold, fast gas.
+\item \emph{Consistency.} With $\eta_1=0$ and $\eta_2=1$, the separate $e$ is evolved but never used or reset, so it can be compared with $E-\tfrac12\rho u^2$. For two fluids with friction in a partly refined box, the two differ by $4.9\times10^{-4}$, $1.6\times10^{-4}$ and $4.0\times10^{-5}$ on 32, 64 and 128 cells, which approaches second-order convergence.
+\item \emph{Trace species with refinement.} A disc of a heavy trace moves at about Mach 70 through a cold, light gas, on two levels that are regridded every two steps. The members of the group keep the same velocity to $3\times10^{-16}$ and the same temperature to $8\times10^{-12}$ on all levels. Mass, momentum and energy are conserved to $3\times10^{-14}$, with and without the dual energy.
+\end{itemize}
+The unit tests in \file{tests/test\_trace\_species.cpp} check the groups, their common state and the traces of the cell.

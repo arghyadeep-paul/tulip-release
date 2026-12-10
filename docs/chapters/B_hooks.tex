@@ -8,7 +8,7 @@ Hooks are the functions through which a problem tells TULIP what to simulate (Se
     \item \code{ProblemSetupPhysics} is the only hook without a default: every problem writes it.
     \item Every other hook has a default in the solver. A function of the problem with the same name and signature replaces the default when the program is linked. A function with the right name but a different signature does not: the build stops, because the files of a problem are compiled with \code{-Werror=missing-prototypes} (Clang) or \code{-Werror=missing-declarations} (GCC; Section~\ref{sec:build}).
     \item At start-up, TULIP calls the hooks that the switched-on modules need once, with test arguments. If the default of a needed hook runs, the problem did not write it: the run stops and prints the signature to implement. Otherwise the log lists, for every needed hook, whether it comes from the problem, from the chemistry file or from the default.
-    \item If the deck names a chemistry file, its blocks provide some hooks (marked \emph{chemistry file} below). A problem that writes such a hook as well, for the same physics, stops at start-up, since one of the two would otherwise replace the other without a word.
+    \item If the deck names a chemistry file, its blocks provide some hooks (marked \emph{chemistry file} below). A problem that writes such a hook as well, for the same physics, stops at start-up, since one of the two would otherwise silently replace the other.
     \item Hooks marked \code{AMREX\_GPU\_HOST\_DEVICE} run inside device kernels and follow the rules of Section~\ref{sec:device_hooks}. The others run on the host.
     \item All quantities are in code units, with temperatures in energy units ($k_B=1$; Section~\ref{sec:units}).
 \end{itemize}
