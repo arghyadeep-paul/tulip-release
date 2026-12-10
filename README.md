@@ -5,10 +5,15 @@ Multi-fluid magnetohydrodynamics engine to model atmospheric escape in exoplanet
 TULIP is a finite-volume code for neutral and/or partially ionized gases made of several species. Each species (a neutral atom, or an ion of
 any mass and charge, or in a crude way, even molecules) is its own fluid, with its own density, velocity and temperature. All ions share one magnetic field, and
 the fluids can exchange mass, momentum and energy through collisions, chemical reactions and radiation. With a single charged fluid
-TULIP condenses an ideal MHD code; with neutral fluids only, it solves the Euler equations (HD).
+TULIP condenses to an ideal MHD code; with neutral fluids only, it solves the Euler equations (HD).
 
-The code is built on [AMReX](https://amrex-codes.github.io) for the adaptive mesh support and the parallelism, and on
-[SUNDIALS](https://computing.llnl.gov/projects/sundials) for the stiff local processes. The code is built upon AMReX, which provides adaptive mesh refinement and parallel computing capabilities, and SUNDIALS, which is used to handle stiff local processes. I designed and developed the code from the ground up, largely with the primary goal of modelling atmospheric escape from magnetised and non-magnetised exoplanets in mind. However, the underlying solver is designed to be generic and modular, allowing it to be adapted and extended to other applications, potentially serving as a general-purpose multi-fluid framework.
+The code is built on [AMReX](https://amrex-codes.github.io), which provides adaptive mesh refinement and parallel computing
+capabilities, and on [SUNDIALS](https://computing.llnl.gov/projects/sundials), which handles the stiff local processes. I designed and developed the code from the ground up, largely with the primary goal of modelling atmospheric escape from magnetised and non-magnetised exoplanets in mind. However, the underlying solver is designed to be generic and modular, allowing it to be adapted and extended to other applications, potentially serving as a general-purpose multi-fluid framework.
+
+**Contents:** [What the code does](#what-the-code-does-in-a-nutshell) · [Examples](#examples) ·
+[Numerical method](#numerical-method) · [Installation](#installation) · [First test run](#first-test-run) ·
+[Running TULIP](#running-tulip) · [Writing your own problem](#writing-your-own-problem) ·
+[Included problems](#included-problems) · [Tests](#tests) · [Documentation](#documentation) · [Citing](#citing)
 
 ## What the code does in a nutshell
 
@@ -56,6 +61,77 @@ shape or size, such as a planet.
 **The chemistry file.** The species, reactions, stellar spectrum, cross sections, photoelectron model, cooling and collision laws
 of a problem can be written in a plain text file instead of C++. It is a plain text input file and can be used interchangeably between problems.
 
+## Examples
+
+These are two of the applications of the code paper. Both follow an atmosphere that is heated and ionized by its star, escapes,
+and runs into the stellar wind.
+
+### Hydrogen escaping from a hot planet (2D)
+
+A planet of 0.05 Jupiter masses and 0.55 Jupiter radii orbits a young Sun-like star at 0.045 au. The X-ray and extreme
+ultraviolet (XUV) light of the star heats and ionizes the hydrogen atmosphere, which flows out, meets the stellar wind and is
+swept into a tail. The set-up is case M0.05 of Gillet et al. (2025), in the orbital plane and in the frame
+that rotates with the orbit.
+
+TULIP treats the neutral atoms (H) and the protons (H<sup>+</sup>) as two fluids, each with its own density, velocity and
+temperature. They exchange momentum and heat through collisions, and turn into each other through ionization and recombination.
+The radiation is followed in 20 wavelength bins, and the planet casts a shadow. The mesh has cells of 0.002 planetary radii
+($R_p$) at the base of the atmosphere, growing to 0.03 $R_p$ far from the planet.
+
+![Density, temperature and neutral hydrogen around the escaping atmosphere](docs/images/hydrogen_escape_maps.png)
+
+*The planet is the white circle and the star is to the left. Rows, from the top: hydrogen nuclei (neutral and ionized), gas
+temperature, neutral hydrogen. Left column: electrons at the temperature of the protons. Right column: electrons with a temperature
+of their own. Times are in units of 50 minutes.*
+
+The curved edge on the left is the bow shock, where the stellar wind is slowed and heated by the obstacle in its way. Inside it, the
+cooler and denser planetary gas is bent into a tail, whose edges roll up where it rubs against the wind. The planet loses about
+$4.4\times10^{10}$ g of hydrogen per second, with either treatment of the electrons.
+
+The two columns show what a separate electron temperature changes. In the dense planetary gas, collisions keep the electrons and the
+ions at the same temperature, and the escape hardly changes. The thin shocked wind is different: the shock heats mostly the ions, and
+collisions are too rare to share that heat, so the electrons stay at about 0.58 of the ion temperature. The pressure of the shocked
+wind rises, and the bow shock moves 4 % further out. The tails look different
+too, but they are still changing with time in both runs, so that difference cannot be put down to the electrons alone.
+
+**Run it yourself.** The set-ups are [`Problems/hydrogen_escape_2D`](Problems/hydrogen_escape_2D) and
+[`Problems/hydrogen_escape_2D_ambipolar`](Problems/hydrogen_escape_2D_ambipolar) (separate electrons). The deck
+`tulip_wind_pluto_pressure.params` has the wind pressure and the resolution of the runs shown here. A full run needs a cluster. The
+released set-ups use a temperature-dependent law for the collisions between H and H<sup>+</sup>; the runs shown used a constant
+cross section, which is in the chemistry file as a comment.
+
+### Hydrogen and helium escaping into a magnetized stellar wind (3D)
+
+Helium atoms in the metastable state He(2<sup>3</sup>S) absorb infrared light at 10830 Å, which makes them one of the best tracers
+of escaping atmospheres. This example follows how these atoms form in an outflow and predicts the signal seen during a transit. The
+system is hypothetical: a planet of 2.54 Earth masses and 0.55 Jupiter radii close to a star of 0.08 solar masses, chosen so that a
+3D run from the base of the atmosphere to the stellar wind is affordable.
+
+There are six species (H, H<sup>+</sup>, He, He(2<sup>3</sup>S), He<sup>+</sup> and He<sup>2+</sup>), 19 reactions and four bands of
+stellar radiation. The two rarest species, He(2<sup>3</sup>S) and He<sup>2+</sup>, are carried along as trace species of He and
+H<sup>+</sup>. The run first develops without a magnetic field, and then the wind brings in the spiral field of the star.
+
+![Volume rendering of metastable helium and neutral hydrogen, with magnetic field lines](docs/images/helium_3d.png)
+
+*Number density of (a) metastable helium and (b) neutral hydrogen, seen from the side of the star, with magnetic field lines. The
+sphere is the planet.*
+
+Neutral hydrogen surrounds the planet, while metastable helium fills the ionized outflow and the tail. The magnetic field reacts
+differently to the two regions. Near the planet, where the gas is almost entirely neutral, it passes through nearly undisturbed.
+Further out, where the gas is ionized, it drapes around the outflow and bends back along the tail. Ideal MHD with a single fluid
+would instead tie the field to all of the gas.
+
+![Predicted helium absorption at 10830 Å during the transit](docs/images/helium_spectra.png)
+
+*Predicted excess absorption in the helium line. (a) 0.75 h before mid-transit, at mid-transit and 0.75 h after, with the magnetic
+field. (b) Mid-transit, with and without the field. The grey lines mark the wavelengths of the three lines of the triplet for helium
+at rest; negative velocities are towards the observer.*
+
+The line is slightly shifted to the blue because the gas flows towards the observer. The absorption is stronger after
+mid-transit than before, because the tail follows the planet across the star.
+
+This set-up is not in the repository yet; it will be released shortly.
+
 ## Numerical method
 
 - Second-order unsplit Godunov scheme: piecewise-linear reconstruction (van Leer - medium diffusive, minmod - most diffusive or MC - least diffusive limiters), HLL fluxes, SSP-RK2 time stepping.
@@ -70,8 +146,15 @@ of a problem can be written in a plain text file instead of C++. It is a plain t
 
 ## Installation
 
-You need a C++20 compiler, gfortran, GNU make, MPI, the AMReX source tree and an installed SUNDIALS (version 6 or 7). CMake is
-only needed to build SUNDIALS from source.
+| You need | Notes |
+| --- | --- |
+| C++20 compiler and `gfortran` | tested with Apple clang 17, GCC 12 and 16; AMReX compiles a few Fortran files |
+| GNU make | 3.81 or later |
+| MPI | Open MPI, MPICH, Intel MPI, ...; not needed for a serial build (`make USE_MPI=FALSE`) |
+| AMReX | source tree, tested with release 26.08 |
+| SUNDIALS | version 6 or 7, tested with 7.1 and 7.8 |
+| CMake | 3.18 or later, only to build SUNDIALS from source |
+| Python 3 with NumPy | only to read the output with `tupy.py` |
 
 Inside the TULIP directory, get AMReX and create a symlink to the sundials library:
 
@@ -89,20 +172,30 @@ cmake -S sundials-src -B sundials-build -DCMAKE_INSTALL_PREFIX=$PWD/sundials \
 cmake --build sundials-build -j 8 && cmake --install sundials-build
 ```
 
-These are the only two dependencies TULIP has for CPU builds. At compile time, each problem compiles the code together with its required library files that you just installed/pointed to above.
+Besides the compilers and MPI, these are the only two dependencies TULIP has for CPU builds. At compile time, each problem compiles the code together with its required library files that you just installed/pointed to above.
 
 ## First test run
 
+This is the magnetized shock tube of Brio and Wu, a standard test of MHD codes:
+
 ```bash
 cd Problems/sod
-make -j 8
+make -j 8                              # the first build takes a few minutes, since it also compiles AMReX
 mpirun -np 2 ./tulip tulip.params
+```
+
+The run takes a few seconds and prints one line per step:
+
+```
+Step   452 | t = 9.9999e-02 | dt = 2.195e-04 | 100.0% | ref 0 | wall 0.00182 s
+Step   453 | t = 1.0000e-01 | dt = 7.229e-07 | 100.0% | ref 0 | wall 0.00181 s
+Tulip simulation completed successfully.
 ```
 
 `./tulip --check tulip.params` reads a deck and builds the physics without running it, and `./tulip --help-params` lists every
 run-time key with its default. Unknown keys in a deck will stop the run, so typos don't go unnoticed.
 
-The output is a series of AMReX plotfiles. `postprocessing/tupy.py` is a single Python file (it only needs NumPy) that reads them
+The output is a series of AMReX plotfiles, which VisIt, ParaView and yt open directly. `postprocessing/tupy.py` is a single Python file (it only needs NumPy) that reads them
 at a specified refinement level and over a specified part of the domain:
 
 ```python
@@ -111,6 +204,26 @@ pf = tupy.load(sorted(glob.glob("plt_sod*"))[-1])               # the last plotf
 rho = pf.get("plasma_rho")                                       # finest level, whole domain, as a NumPy array
 sub = pf.get("By", level=0, region=[(0.3, 0.7), None])           # part of the domain at the resolution of level 0
 ```
+
+## Running TULIP
+
+Everything about a run that does not need recompiling is set in its input deck, `tulip.params`: the domain, the mesh and its
+refinement, the numerical options, the boundaries, the output and the parameters of the problem. Any key can also be changed on
+the command line:
+
+```bash
+mpirun -np 2 ./tulip tulip.params amr.n_cell="800 16 1" tulip.limiter=mc stop_time=0.05
+```
+
+A few useful things to know:
+
+- **Restarts.** Every plotfile is also a restart file: add `restart=plt00040` (or `restart=last`) to continue a run.
+- **Record of the run.** `tulip_used.inputs` is written in the directory of the run, with every key and the value it had.
+- **Clusters.** Start the same executable with `srun` or `mpirun` on any number of ranks. `./tulip tulip.params --grid-layout N`
+  shows how the grid would be shared among N ranks, without running.
+- **Build options.** `make DIM=3` changes the number of dimensions, `make DEBUG=TRUE` switches on the run-time checks of AMReX, and
+  `make USE_CUDA=TRUE` (or `USE_HIP`, `USE_SYCL`) builds for GPUs. The stiff processes still run on the CPU, so for now it is
+  mainly hydrodynamic and MHD problems that gain from a GPU.
 
 ## Writing your own problem
 
@@ -139,6 +252,27 @@ uncomment the ones you need.
 To change a core file for one problem only, `tools/tulip-override <core file> <problem directory>` copies it into the problem and
 records its version; every build lists the overrides and warns if the original has changed since.
 
+## Included problems
+
+Every directory in `Problems/` is a complete problem that you can build and run as above. The one closest to what you have in mind
+is a good starting point.
+
+| Problem | Dimensions | What it shows |
+| --- | --- | --- |
+| `sod` | 2D | magnetized shock tube of Brio and Wu |
+| `orszag_tang_2d`, `orszag_tang_3d` | 2D, 3D | Orszag-Tang vortex: a smooth flow that breaks up into MHD shocks |
+| `blast_2d`, `blast_3d` | 2D, 3D | blast wave in a strong magnetic field |
+| `field_loop` | 2D | a weak magnetic loop carried across the domain, to test the induction equation |
+| `obstacle_flow` | 2D | supersonic magnetized flow past a solid cylinder |
+| `magnetosphere` | 2D, 3D | stellar wind against a planet with a dipole field |
+| `photoionization` | 2D | a beam of light ionizing a slab of hydrogen, with mesh refinement |
+| `photoionization_shadow` | 2D | the shadow of an opaque disc across refinement levels |
+| `chemistry_slab` | 2D | a chemistry file at work in a box of gas lit by a star |
+| `electron_test` | 2D | tests of the electron models |
+| `hydrogen_escape_2D` | 2D | hydrogen escape from a hot planet (see [Examples](#examples)) |
+| `hydrogen_escape_2D_ambipolar` | 2D | the same, with separate electrons |
+| `template_problem` | 2D | the template for a new problem |
+
 ## Tests
 
 - `tests/run_unit_tests.sh` builds and runs the unit tests (state conversions, the split formulation against a single-fluid
@@ -163,72 +297,14 @@ numerical methods, the output, the example problems and the tests. To rebuild it
 ```
 src/              the solver (Core, Numerics, Physics)
 Problems/         example problems, research set-ups and template_problem
+chemistry/        ready-made hydrogen-helium chemistry files, some with heavier elements
 make/             build system (Tulip.mak)
 tools/            tulip-new, tulip-override
 tests/            unit, deck, regression and scaffold tests
 postprocessing/   tupy.py
-docs/             user guide (LaTeX sources and PDF)
+docs/             user guide (LaTeX sources and PDF) and the images of this page
 main.cpp          program entry point
 ```
-
-## References
-
-The methods above and their sources. `src/REFERENCES.txt` gives the full list with the file that implements each method, and
-the user guide cites every source where it is used for an interested reader to dive deeper.
-
-- AMR framework, parallelism, I/O (AMReX): Zhang et al. 2019; Zhang et al. 2021
-- Stiff integration (SUNDIALS CVODE): Hindmarsh et al. 2005; Gardner et al. 2022
-- Adaptive mesh refinement, subcycling, refluxing: Berger & Oliger 1984; Berger & Colella 1989
-- HLL fluxes and their signal speeds: Harten et al. 1983; Davis 1988; Einfeldt et al. 1991
-- Piecewise-linear reconstruction and limiters: van Leer 1974, 1977, 1979; Roe 1986
-- SSP-RK2 time integration: Shu & Osher 1988; Gottlieb et al. 2001
-- Strang splitting of the stiff sources: Strang 1968
-- GLM divergence cleaning: Dedner et al. 2002; Mignone & Tzeferacos 2010
-- Background field splitting: Tanaka 1994; Powell et al. 1999
-- Multi-ion MHD with massless electrons: Glocer et al. 2009; Tóth et al. 2012
-- Collisions between drifting Maxwellians: Burgers 1969; Schunk & Nagy 2009
-- Electron entropy: Ressler et al. 2015
-- Photon-conserving radiative transfer: Abel et al. 1999; Mellema et al. 2006
-- Immersed bodies: Mittal & Iaccarino 2005
-- Absorbing layers: Israeli & Orszag 1981; Colonius 2004
-- RKL2 super time stepping: Meyer et al. 2014
-
-<details>
-<summary>Full references</summary>
-
-- Abel, T., Norman, M. L., & Madau, P. 1999, The Astrophysical Journal, 523, 66. [doi:10.1086/307739](https://doi.org/10.1086/307739)
-- Berger, M. J., & Oliger, J. 1984, Journal of Computational Physics, 53, 484. [doi:10.1016/0021-9991(84)90073-1](https://doi.org/10.1016/0021-9991(84)90073-1)
-- Berger, M. J., & Colella, P. 1989, Journal of Computational Physics, 82, 64. [doi:10.1016/0021-9991(89)90035-1](https://doi.org/10.1016/0021-9991(89)90035-1)
-- Burgers, J. M. 1969, Flow Equations for Composite Gases (Academic Press)
-- Colonius, T. 2004, Annual Review of Fluid Mechanics, 36, 315. [doi:10.1146/annurev.fluid.36.050802.121930](https://doi.org/10.1146/annurev.fluid.36.050802.121930)
-- Davis, S. F. 1988, SIAM Journal on Scientific and Statistical Computing, 9, 445. [doi:10.1137/0909030](https://doi.org/10.1137/0909030)
-- Dedner, A., et al. 2002, Journal of Computational Physics, 175, 645. [doi:10.1006/jcph.2001.6961](https://doi.org/10.1006/jcph.2001.6961)
-- Einfeldt, B., et al. 1991, Journal of Computational Physics, 92, 273. [doi:10.1016/0021-9991(91)90211-3](https://doi.org/10.1016/0021-9991(91)90211-3)
-- Gardner, D. J., et al. 2022, ACM Transactions on Mathematical Software, 48, 31. [doi:10.1145/3539801](https://doi.org/10.1145/3539801)
-- Glocer, A., et al. 2009, Journal of Geophysical Research, 114, A12203. [doi:10.1029/2009JA014418](https://doi.org/10.1029/2009JA014418)
-- Gottlieb, S., Shu, C., & Tadmor, E. 2001, SIAM Review, 43, 89. [doi:10.1137/s003614450036757x](https://doi.org/10.1137/s003614450036757x)
-- Harten, A., Lax, P. D., & van Leer, B. 1983, SIAM Review, 25, 35. [doi:10.1137/1025002](https://doi.org/10.1137/1025002)
-- Hindmarsh, A. C., et al. 2005, ACM Transactions on Mathematical Software, 31, 363. [doi:10.1145/1089014.1089020](https://doi.org/10.1145/1089014.1089020)
-- Israeli, M., & Orszag, S. A. 1981, Journal of Computational Physics, 41, 115. [doi:10.1016/0021-9991(81)90082-6](https://doi.org/10.1016/0021-9991(81)90082-6)
-- Mellema, G., et al. 2006, New Astronomy, 11, 374. [doi:10.1016/j.newast.2005.09.004](https://doi.org/10.1016/j.newast.2005.09.004)
-- Meyer, C. D., Balsara, D. S., & Aslam, T. D. 2014, Journal of Computational Physics, 257, 594. [doi:10.1016/j.jcp.2013.08.021](https://doi.org/10.1016/j.jcp.2013.08.021)
-- Mignone, A., & Tzeferacos, P. 2010, Journal of Computational Physics, 229, 2117. [doi:10.1016/j.jcp.2009.11.026](https://doi.org/10.1016/j.jcp.2009.11.026)
-- Mittal, R., & Iaccarino, G. 2005, Annual Review of Fluid Mechanics, 37, 239. [doi:10.1146/annurev.fluid.37.061903.175743](https://doi.org/10.1146/annurev.fluid.37.061903.175743)
-- Powell, K. G., et al. 1999, Journal of Computational Physics, 154, 284. [doi:10.1006/jcph.1999.6299](https://doi.org/10.1006/jcph.1999.6299)
-- Ressler, S. M., et al. 2015, Monthly Notices of the Royal Astronomical Society, 454, 1848. [doi:10.1093/mnras/stv2084](https://doi.org/10.1093/mnras/stv2084)
-- Roe, P. L. 1986, Annual Review of Fluid Mechanics, 18, 337. [doi:10.1146/annurev.fl.18.010186.002005](https://doi.org/10.1146/annurev.fl.18.010186.002005)
-- Schunk, R. W., & Nagy, A. F. 2009, Ionospheres: Physics, Plasma Physics, and Chemistry, 2nd edn. (Cambridge University Press)
-- Shu, C., & Osher, S. 1988, Journal of Computational Physics, 77, 439. [doi:10.1016/0021-9991(88)90177-5](https://doi.org/10.1016/0021-9991(88)90177-5)
-- Strang, G. 1968, SIAM Journal on Numerical Analysis, 5, 506. [doi:10.1137/0705041](https://doi.org/10.1137/0705041)
-- Tanaka, T. 1994, Journal of Computational Physics, 111, 381. [doi:10.1006/jcph.1994.1071](https://doi.org/10.1006/jcph.1994.1071)
-- Tóth, G., et al. 2012, Journal of Computational Physics, 231, 870. [doi:10.1016/j.jcp.2011.02.006](https://doi.org/10.1016/j.jcp.2011.02.006)
-- van Leer, B. 1974, Journal of Computational Physics, 14, 361. [doi:10.1016/0021-9991(74)90019-9](https://doi.org/10.1016/0021-9991(74)90019-9)
-- van Leer, B. 1977, Journal of Computational Physics, 23, 276. [doi:10.1016/0021-9991(77)90095-x](https://doi.org/10.1016/0021-9991(77)90095-x)
-- van Leer, B. 1979, Journal of Computational Physics, 32, 101. [doi:10.1016/0021-9991(79)90145-1](https://doi.org/10.1016/0021-9991(79)90145-1)
-- Zhang, W., et al. 2019, Journal of Open Source Software, 4, 1370. [doi:10.21105/joss.01370](https://doi.org/10.21105/joss.01370)
-- Zhang, W., et al. 2021, International Journal of High Performance Computing Applications, 35, 508. [doi:10.1177/10943420211022811](https://doi.org/10.1177/10943420211022811)
-
-</details>
 
 ## Citing
 
