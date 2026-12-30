@@ -3,8 +3,8 @@
 # Tentative:
 cff-version: 1.2.0
 message: "If you use TULIP in your research, please cite the code paper below and the software."
-title: "TULIP: multi-fluid magnetohydrodynamics on adaptive meshes"
-version: "0.5"
+title: "TULIP: An Open-Source Multi-Fluid Engine to Model Atmospheric Escape in Exoplanets"
+version: "1.0"
 license: BSD-3-Clause
 authors:
   - family-names: Paul
