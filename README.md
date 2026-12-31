@@ -3,7 +3,7 @@
 Multi-fluid magnetohydrodynamics engine to model atmospheric escape in exoplanets.
 
 TULIP is a finite-volume code for neutral and/or partially ionized gases made of several species. Each species (a neutral atom, or an ion of
-any mass and charge, or in a crude way, even molecules) is its own fluid, with its own density, velocity and temperature. All ions share one magnetic field, and
+any mass and charge, or in some cases, even molecules) is its own fluid, with its own density, velocity and temperature. All ions share one magnetic field, and
 the fluids can exchange mass, momentum and energy through collisions, chemical reactions and radiation. With a single charged fluid
 TULIP condenses to an ideal MHD code; with neutral fluids only, it solves the Euler equations (HD).
 
