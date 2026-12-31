@@ -25,6 +25,8 @@ Explicit Heun-Euler pre-step with embedded error estimate (tulip.ode_optimise)  
 RKL2 super time stepping of the ambipolar diffusion (tulip.ambipolar_sts)                             SolverTimeStepper.cpp, SolverDetail.H                                 Meyer et al. 2014
 Total-energy correction; pressure positivity of total-energy MHD at low beta; dual energy (not used)  SolverFloorsEnergy.cpp                                                Balsara & Spicer 1999; Bryan et al. 1995
 Immersed bodies (state-masked staircase cells), as the internal boundaries of PLUTO                   SolverBoundaries.cpp                                                  Mittal & Iaccarino 2005; Mignone et al. 2007
+Spherical shell: equiangular cubed sphere                                                             src/Shell/, SolverShell.cpp                                           Ronchi et al. 1996
+Spherical shell: hydrostatic (well-balanced) reconstruction along the radius                          CellMetric.H, SolverRHS.cpp                                           Botta et al. 2004; Kaeppeli & Mishra 2016
 Absorbing (sponge) layers                                                                             AbsorbingLayerSource.H                                                Israeli & Orszag 1981; Colonius 2004
 Collisions between drifting Maxwellians (momentum, frictional heating, thermal relaxation)            MultiFluidCollisionEngine.H                                           Burgers 1969; Schunk 1977; Schunk & Nagy 2009
 Effective collision speed; momentum and energy transfer of reactions (centre-of-mass rule)            MultiFluidCollisionEngine.H, ReactionTransfer.H                       Draine 1986
@@ -43,6 +45,7 @@ References
 - Balsara, D. S., & Spicer, D. S. 1999, Journal of Computational Physics, 149, 270. doi:10.1006/jcph.1998.6153
 - Berger, M. J., & Oliger, J. 1984, Journal of Computational Physics, 53, 484. doi:10.1016/0021-9991(84)90073-1
 - Berger, M. J., & Colella, P. 1989, Journal of Computational Physics, 82, 64. doi:10.1016/0021-9991(89)90035-1
+- Botta, N., et al. 2004, Journal of Computational Physics, 196, 539. doi:10.1016/j.jcp.2003.11.008
 - Braginskii, S. I. 1965, in Reviews of Plasma Physics (Consultants Bureau), 205-311
 - Bryan, G. L., et al. 1995, Computer Physics Communications, 89, 149. doi:10.1016/0010-4655(94)00191-4
 - Burgers, J. M. 1969, Flow Equations for Composite Gases (Academic Press)
@@ -64,6 +67,7 @@ References
 - International Astronomical Union 2012, Resolution B2 on the re-definition of the astronomical unit of length, XXVIII General
   Assembly of the IAU, Beijing, https://www.iau.org/static/resolutions/IAU2012_English.pdf
 - Israeli, M., & Orszag, S. A. 1981, Journal of Computational Physics, 41, 115. doi:10.1016/0021-9991(81)90082-6
+- Kaeppeli, R., & Mishra, S. 2016, Astronomy & Astrophysics, 587, A94. doi:10.1051/0004-6361/201527815
 - LeVeque, R. J. 2002, Finite Volume Methods for Hyperbolic Problems (Cambridge University Press)
 - Meier, E. T., & Shumlak, U. 2012, Physics of Plasmas, 19, 072508. doi:10.1063/1.4736975
 - Mellema, G., et al. 2006, New Astronomy, 11, 374. doi:10.1016/j.newast.2005.09.004
@@ -81,6 +85,7 @@ References
 - Ressler, S. M., et al. 2015, Monthly Notices of the Royal Astronomical Society, 454, 1848. doi:10.1093/mnras/stv2084
 - Richardson, A. S. 2019, 2019 NRL Plasma Formulary (Naval Research Laboratory)
 - Roe, P. L. 1986, Annual Review of Fluid Mechanics, 18, 337. doi:10.1146/annurev.fl.18.010186.002005
+- Ronchi, C., Iacono, R., & Paolucci, P. S. 1996, Journal of Computational Physics, 124, 93. doi:10.1006/jcph.1996.0047
 - Rosseland, S. 1924, Monthly Notices of the Royal Astronomical Society, 84, 720. doi:10.1093/mnras/84.9.720
 - Schunk, R. W. 1977, Reviews of Geophysics and Space Physics, 15, 429. doi:10.1029/rg015i004p00429
 - Schunk, R. W., & Nagy, A. F. 2009, Ionospheres: Physics, Plasma Physics, and Chemistry, 2nd edn. (Cambridge University Press)

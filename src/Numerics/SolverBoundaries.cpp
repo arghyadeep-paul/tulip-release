@@ -111,11 +111,11 @@ void AmrMultifluidSolver::tagInternalBoundaryCells(int lev, Real time) {
     return;
   // Reset all cell bitflags to default unflagged state
   m_cell_flags[lev].setVal(CellFlags::None);
-  if (!m_physics_config.has_obstacle && m_internal_bc_type == InternalBoundaryType::None)
-    return;
+  if (!hasExcludedCells()) return;
 
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   ProblemParams prob = m_prob_params;
 
   // Check 2 ghost cell radius surrounding boxes to support stencil evaluations
@@ -123,12 +123,11 @@ void AmrMultifluidSolver::tagInternalBoundaryCells(int lev, Real time) {
     const auto &box = mfi.growntilebox(2);
     auto flag_arr = m_cell_flags[lev].array(mfi);
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-      Real x = prob_lo[0] + (i + 0.5) * dx[0];
-      Real y = cellCoord(prob_lo, dx, 1, j);
-      Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+      Real x, y, z;
+      mt.center(i, j, k, x, y, z);
       ObstacleState obs;
       // If cell centroid is inside the obstacle geometry, mark with InternalBoundary flag
-      if (ProblemObstacle(x, y, z, time, 0, obs, prob)) {
+      if (excludedCell(mt, x, y, z, time, 0, obs, prob)) {
         flag_arr(i, j, k) |= CellFlags::InternalBoundary;
       }
     });
@@ -143,15 +142,15 @@ void AmrMultifluidSolver::tagInternalBoundaryCells(int lev, Real time) {
 void AmrMultifluidSolver::resetInternalBoundaryRHS(
     int lev, Real time, amrex::Vector<amrex::MultiFab> &rhs_species,
     amrex::MultiFab &rhs_mag, amrex::MultiFab *rhs_ee, amrex::MultiFab *rhs_etot) {
-  if (!m_physics_config.has_obstacle && m_internal_bc_type == InternalBoundaryType::None)
-    return;
+  if (!hasExcludedCells()) return;
 
   bool has_flags =
       (lev < static_cast<int>(m_cell_flags.size()) && m_cell_flags[lev].nComp() > 0 &&
        m_cell_flags[lev].boxArray() == rhs_mag.boxArray() &&
        m_cell_flags[lev].DistributionMap() == rhs_mag.DistributionMap());
-  bool check_obs = m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+  bool check_obs = hasExcludedCells();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const auto dx = geom[lev].CellSizeArray();
   ProblemParams prob = m_prob_params;
 
@@ -168,11 +167,10 @@ void AmrMultifluidSolver::resetInternalBoundaryRHS(
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         bool is_ib_cell = (has_flags && (flag_arr(i, j, k) & CellFlags::InternalBoundary));
         if (!is_ib_cell && check_obs) {
-          Real x = prob_lo[0] + (i + 0.5) * dx[0];
-          Real y = cellCoord(prob_lo, dx, 1, j);
-          Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+          Real x, y, z;
+          mt.center(i, j, k, x, y, z);
           ObstacleState obs;
-          if (ProblemObstacle(x, y, z, time, s, obs, prob)) {
+          if (excludedCell(mt, x, y, z, time, s, obs, prob)) {
             is_ib_cell = true;
           }
         }
@@ -188,11 +186,10 @@ void AmrMultifluidSolver::resetInternalBoundaryRHS(
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
       bool is_ib_cell = (has_flags && (flag_arr(i, j, k) & CellFlags::InternalBoundary));
       if (!is_ib_cell && check_obs) {
-        Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        Real y = cellCoord(prob_lo, dx, 1, j);
-        Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
         ObstacleState obs;
-        if (ProblemObstacle(x, y, z, time, 0, obs, prob)) {
+        if (excludedCell(mt, x, y, z, time, 0, obs, prob)) {
           is_ib_cell = true;
         }
       }
@@ -212,11 +209,10 @@ void AmrMultifluidSolver::resetInternalBoundaryRHS(
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         bool is_ib_cell = (has_flags && (flag_arr(i, j, k) & CellFlags::InternalBoundary));
         if (!is_ib_cell && check_obs) {
-          Real x = prob_lo[0] + (i + 0.5) * dx[0];
-          Real y = cellCoord(prob_lo, dx, 1, j);
-          Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+          Real x, y, z;
+          mt.center(i, j, k, x, y, z);
           ObstacleState obs;
-          if (ProblemObstacle(x, y, z, time, 0, obs, prob)) {
+          if (excludedCell(mt, x, y, z, time, 0, obs, prob)) {
             is_ib_cell = true;
           }
         }
@@ -234,11 +230,11 @@ void AmrMultifluidSolver::resetInternalBoundaryRHS(
  * boundary obstacle: the user prescribes fixed physical variables inside the obstacle.
  */
 void AmrMultifluidSolver::applyInternalBoundary(int lev, Real time) {
-  if (m_internal_bc_type == InternalBoundaryType::None)
-    return;
+  if (!hasExcludedCells()) return;
 
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   auto &mag_mf = m_state.magneticField(lev);
   int num_sp = m_state.registry().numSpecies();
   ProblemParams prob = m_prob_params;
@@ -249,12 +245,11 @@ void AmrMultifluidSolver::applyInternalBoundary(int lev, Real time) {
     auto mag_arr = mag_mf.array(mfi);
 
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-      Real x = prob_lo[0] + (i + 0.5) * dx[0];
-      Real y = cellCoord(prob_lo, dx, 1, j);
-      Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+      Real x, y, z;
+      mt.center(i, j, k, x, y, z);
 
       ObstacleState obs;
-      if (ProblemObstacle(x, y, z, time, 0, obs, prob)) {
+      if (excludedCell(mt, x, y, z, time, 0, obs, prob)) {
         mag_arr(i, j, k, BX_INDEX) = obs.mag.Bx;
         mag_arr(i, j, k, BY_INDEX) = obs.mag.By;
         mag_arr(i, j, k, BZ_INDEX) = obs.mag.Bz;
@@ -275,12 +270,11 @@ void AmrMultifluidSolver::applyInternalBoundary(int lev, Real time) {
       auto cons_arr = cons_mf.array(mfi);
 
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        Real y = cellCoord(prob_lo, dx, 1, j);
-        Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
 
         ObstacleState obs;
-        if (ProblemObstacle(x, y, z, time, s, obs, prob)) {
+        if (excludedCell(mt, x, y, z, time, s, obs, prob)) {
           IdealGasEOS sp_eos(gamma);
           SpeciesConservedState cons = MultifluidState::primitiveToConserved(obs.prim, sp_eos);
           cons_arr(i, j, k, D_INDEX) = cons.rho;
@@ -315,12 +309,11 @@ void AmrMultifluidSolver::applyInternalBoundary(int lev, Real time) {
       for (int s = 0; s < num_sp; ++s) cons_ptrs[s] = m_state.speciesConserved(lev, s).const_array(mfi);
 
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        Real y = cellCoord(prob_lo, dx, 1, j);
-        Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
 
         ObstacleState obs;
-        if (ProblemObstacle(x, y, z, time, 0, obs, prob)) {
+        if (excludedCell(mt, x, y, z, time, 0, obs, prob)) {
           Real n_e = 0.0;
           const Real T_ion = chargedTemperatureAt(cons_ptrs, mag_arr, num_sp, gamma_arr, qm_arr, mass_arr, i, j, k, n_e);
           const Real T_e = obs.has_T_e ? obs.T_e : T_ion;
@@ -329,6 +322,9 @@ void AmrMultifluidSolver::applyInternalBoundary(int lev, Real time) {
       });
     }
   }
+
+  // Cells below the interface to the spherical shell: the solution of the shell
+  if (m_coupling.r_interface > 0.0) applyShellState(lev, time);
 
   // Synchronize ghost cells across boxes/ranks after boundary assignment
   for (int s = 0; s < num_sp; ++s) {
@@ -342,6 +338,10 @@ void AmrMultifluidSolver::applyInternalBoundary(int lev, Real time) {
 
 void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
   int num_sp = m_state.registry().numSpecies();
+  if (m_is_shell) {
+    fillShellGhosts(time);
+    return;
+  }
 
   if (lev == 0) {
     // Level 0: exchange ghost cells across parallel AMR boxes for periodic boundaries
@@ -459,6 +459,7 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
   const auto is_per = geom[lev].isPeriodic();
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   ProblemParams prob = m_prob_params;
   // Field on an open_inflow face: where the plasma of the (already filled) species ghost cell flows in, the field ghost cell gets
   // the field of the problem's inflow state, as on a userdef face; elsewhere it is zero-gradient. Only if the field is evolved.
@@ -513,11 +514,8 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
             if (idx[idim] < ilo) {
               if (bc_lo == BoundaryType::UserDef) {
                 // User-defined boundary: query user callback hook for inflow/outflow state
-                Real x = prob_lo[0] + (i + 0.5) * dx[0];
-                Real y = cellCoord(prob_lo, dx, 1, j);
-                Real z = (AMREX_SPACEDIM == 3)
-                             ? (prob_lo[2] + (k + 0.5) * dx[2])
-                             : 0.0;
+                Real x, y, z;
+                mt.center(i, j, k, x, y, z);
                 SpeciesPrimitiveState prim;
                 MagneticState mag;
                 ProblemUserBoundary(idim, 0, x, y, z, time, s_idx, prim, mag,
@@ -587,9 +585,8 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
                 if (bc_lo == BoundaryType::Diode && !is_mag) diodeVelocity(arr, i, j, k, idim, +1);
                 if (bc_lo == BoundaryType::OpenInflow && mag_inflow && plasmaFlowsIn(sp_arr, num_sp, sp_qm, i, j, k, idim, +1)) {
                   // the plasma flows in: it brings the field of the inflow state (ProblemUserBoundary, as for userdef)
-                  Real x = prob_lo[0] + (i + 0.5) * dx[0];
-                  Real y = cellCoord(prob_lo, dx, 1, j);
-                  Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+                  Real x, y, z;
+                  mt.center(i, j, k, x, y, z);
                   SpeciesPrimitiveState prim;
                   MagneticState mag;
                   ProblemUserBoundary(idim, 0, x, y, z, time, s_idx, prim, mag, prob);
@@ -604,9 +601,8 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
                   // for this species (rho or p <= 0) the inflow is stopped as at a diode
                   const Real mn = arr(i, j, k, MX_INDEX + idim);
                   if (mn * (+1) > 0.0) {
-                    Real x = prob_lo[0] + (i + 0.5) * dx[0];
-                    Real y = cellCoord(prob_lo, dx, 1, j);
-                    Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+                    Real x, y, z;
+                    mt.center(i, j, k, x, y, z);
                     SpeciesPrimitiveState prim;
                     MagneticState mag;
                     ProblemUserBoundary(idim, 0, x, y, z, time, s_idx, prim, mag, prob);
@@ -629,11 +625,8 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
             } else if (idx[idim] > ihi) {
               if (bc_hi == BoundaryType::UserDef) {
                 // User-defined boundary: query user callback hook for high boundary
-                Real x = prob_lo[0] + (i + 0.5) * dx[0];
-                Real y = cellCoord(prob_lo, dx, 1, j);
-                Real z = (AMREX_SPACEDIM == 3)
-                             ? (prob_lo[2] + (k + 0.5) * dx[2])
-                             : 0.0;
+                Real x, y, z;
+                mt.center(i, j, k, x, y, z);
                 SpeciesPrimitiveState prim;
                 MagneticState mag;
                 ProblemUserBoundary(idim, 1, x, y, z, time, s_idx, prim, mag,
@@ -703,9 +696,8 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
                 if (bc_hi == BoundaryType::Diode && !is_mag) diodeVelocity(arr, i, j, k, idim, -1);
                 if (bc_hi == BoundaryType::OpenInflow && mag_inflow && plasmaFlowsIn(sp_arr, num_sp, sp_qm, i, j, k, idim, -1)) {
                   // the plasma flows in: it brings the field of the inflow state (ProblemUserBoundary, as for userdef)
-                  Real x = prob_lo[0] + (i + 0.5) * dx[0];
-                  Real y = cellCoord(prob_lo, dx, 1, j);
-                  Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+                  Real x, y, z;
+                  mt.center(i, j, k, x, y, z);
                   SpeciesPrimitiveState prim;
                   MagneticState mag;
                   ProblemUserBoundary(idim, 1, x, y, z, time, s_idx, prim, mag, prob);
@@ -720,9 +712,8 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
                   // for this species (rho or p <= 0) the inflow is stopped as at a diode
                   const Real mn = arr(i, j, k, MX_INDEX + idim);
                   if (mn * (-1) > 0.0) {
-                    Real x = prob_lo[0] + (i + 0.5) * dx[0];
-                    Real y = cellCoord(prob_lo, dx, 1, j);
-                    Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+                    Real x, y, z;
+                    mt.center(i, j, k, x, y, z);
                     SpeciesPrimitiveState prim;
                     MagneticState mag;
                     ProblemUserBoundary(idim, 1, x, y, z, time, s_idx, prim, mag, prob);
@@ -806,9 +797,8 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
                 (bc == BoundaryType::UserDef) ||
                 (bc == BoundaryType::OpenInflow && plasmaFlowsIn(cons_ptrs, num_sp, qm_arr, i, j, k, idim, lo ? 1 : -1));
             if (prescribed) {
-              const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-              const Real y = cellCoord(prob_lo, dx, 1, j);
-              const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+              Real x, y, z;
+              mt.center(i, j, k, x, y, z);
               Real n_e = 0.0;
               const Real T_ion = chargedTemperatureAt(cons_ptrs, mag_arr, num_sp, gamma_arr, qm_arr, mass_arr, i, j, k, n_e);
               const Real T_e = ProblemUserBoundaryElectronTemperature(idim, lo ? 0 : 1, x, y, z, time, T_ion, prob);

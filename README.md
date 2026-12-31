@@ -139,6 +139,8 @@ This set-up is not in the repository yet; it will be released shortly.
   exact where it matters (at shocks by default, everywhere with `tulip.energy_correction = all`).
 - 1D, 2D and 3D builds. Adaptive mesh refinement, with time subcycling and conservative refluxing (Berger and Colella), or one common
   time step for all levels (`tulip.subcycling = 0`).
+- Spherical shell (3D, optional): the thin base of an atmosphere is solved on a cubed-sphere grid with fine radial and wide angular
+  cells, coupled in both directions to the Cartesian grid above it, radiation included (user guide, chapter "The Spherical Shell").
 - Positivity: the only repair of the state is that of a negative density or a non-positive pressure, after which the species
   receives the temperature of the other species of its cell; nothing is capped.
 - MPI parallelism. Optional GPU builds go through AMReX (CUDA, HIP, SYCL); see the user guide for what currently runs on GPUs. This will be extended later.

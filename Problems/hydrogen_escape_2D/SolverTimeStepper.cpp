@@ -54,9 +54,10 @@ Real AmrMultifluidSolver::computeMaxSignalSpeed(int lev) {
   auto const &flag_arrays =
       has_flags ? m_cell_flags[lev].const_arrays() : amrex::MultiArray4<const int>{};
   auto const &mag_arrays = mag_mf.const_arrays();
-  bool check_obs = m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+  bool check_obs = hasExcludedCells();
   bool enable_bg_field = m_physics_config.enable_background_field;
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const auto dx = geom[lev].CellSizeArray();
   const ProblemParams prob_params = m_prob_params;
   Real time = m_cum_time;
@@ -95,11 +96,10 @@ Real AmrMultifluidSolver::computeMaxSignalSpeed(int lev) {
             return 0.0;
           }
           if (check_obs) {
-            Real x = prob_lo[0] + (i + 0.5) * dx[0];
-            Real y = cellCoord(prob_lo, dx, 1, j);
-            Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+            Real x, y, z;
+            mt.center(i, j, k, x, y, z);
             ObstacleState obs;
-            if (ProblemObstacle(x, y, z, time, s, obs, prob_params)) {
+            if (excludedCell(mt, x, y, z, time, s, obs, prob_params)) {
               return 0.0;
             }
           }
@@ -123,9 +123,8 @@ Real AmrMultifluidSolver::computeMaxSignalSpeed(int lev) {
           if (lsplit) {
             Real Bt[3] = {mag.Bx, mag.By, mag.Bz};
             if (enable_bg_field) {
-              Real x = prob_lo[0] + (i + 0.5) * dx[0];
-              Real y = cellCoord(prob_lo, dx, 1, j);
-              Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+              Real x, y, z;
+              mt.center(i, j, k, x, y, z);
               Vector3 B0{0.0, 0.0, 0.0};
               ProblemBackgroundField(x, y, z, time, B0, prob_params);
               Bt[0] += B0.x; Bt[1] += B0.y; Bt[2] += B0.z;
@@ -137,9 +136,8 @@ Real AmrMultifluidSolver::computeMaxSignalSpeed(int lev) {
           } else if (is_charged) {
             Real B2_tot = mag.B2();
             if (enable_bg_field) {
-              Real x = prob_lo[0] + (i + 0.5) * dx[0];
-              Real y = cellCoord(prob_lo, dx, 1, j);
-              Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+              Real x, y, z;
+              mt.center(i, j, k, x, y, z);
               Vector3 B0{0.0, 0.0, 0.0};
               ProblemBackgroundField(x, y, z, time, B0, prob_params);
               Real Bx_tot = mag.Bx + B0.x;
@@ -214,10 +212,12 @@ amrex::MultiFab AmrMultifluidSolver::lorentzSplitSpeeds(int lev) const {
   const bool enable_bg_field = m_physics_config.enable_background_field;
   const ProblemParams prob_params = m_prob_params;
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const auto dx = geom[lev].CellSizeArray();
   Real min_dx = dx[0];
   for (int d = 1; d < AMREX_SPACEDIM; ++d) min_dx = std::min(min_dx, dx[d]);
-  const Real C = m_cfl * min_dx;
+  const Real C0 = m_cfl * min_dx, cfl = m_cfl;
+  const bool shell = mt.on;
   const Real time = m_cum_time;
   const amrex::MultiFab ge_pe_mf = electronAcousticTerm(lev);
   for (amrex::MFIter mfi(out); mfi.isValid(); ++mfi) {
@@ -233,9 +233,8 @@ amrex::MultiFab AmrMultifluidSolver::lorentzSplitSpeeds(int lev) const {
       if (!(cell.rho_i > 0.0) || !(cell.rho_n > 0.0)) return;
       Real B[3] = {mg(i, j, k, BX_INDEX), mg(i, j, k, BY_INDEX), mg(i, j, k, BZ_INDEX)};
       if (enable_bg_field) {
-        const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        const Real y = cellCoord(prob_lo, dx, 1, j);
-        const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
         Vector3 B0{0.0, 0.0, 0.0};
         ProblemBackgroundField(x, y, z, time, B0, prob_params);
         B[0] += B0.x; B[1] += B0.y; B[2] += B0.z;
@@ -245,7 +244,15 @@ amrex::MultiFab AmrMultifluidSolver::lorentzSplitSpeeds(int lev) const {
       Real c_amb = c_ion;
       if (cell.K > 0.0) {
         const Real fn = cell.rho_n / cell.rho;
-        const Real a = Real(2 * AMREX_SPACEDIM) * B2 * fn * fn / (cell.K * min_dx);
+        Real a, C;
+        if (shell) {   // the time step is C / c, C = CFL h with h = width(); the diffusive limit h_min^2 / (2 d eta) uses the smallest extent
+          const Real h = mt.width(i, j, k), hm = mt.minWidth(i, j, k);
+          a = Real(2 * AMREX_SPACEDIM) * B2 * fn * fn / cell.K * h / (hm * hm);
+          C = cfl * h;
+        } else {
+          a = Real(2 * AMREX_SPACEDIM) * B2 * fn * fn / (cell.K * min_dx);
+          C = C0;
+        }
         if (sts) {
           const Real nu = cell.nuDrift();
           if (2.0 * a <= nu * C) {
@@ -280,10 +287,15 @@ amrex::MultiFab AmrMultifluidSolver::lorentzSplitSpeeds(int lev) const {
 void AmrMultifluidSolver::ambipolarRate(int lev, Real time, const amrex::MultiFab &acoef, amrex::MultiFab &rate) {
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const bool bg = m_physics_config.enable_background_field;
   const ProblemParams prm = m_prob_params;
   const auto &mag = m_state.magneticField(lev);
   rate.setVal(0.0);
+  if (mt.on) {
+    ambipolarRateShell(time, acoef, rate);
+    return;
+  }
   for (amrex::MFIter mfi(rate); mfi.isValid(); ++mfi) {
     const amrex::Box &vbx = mfi.validbox();
     auto mg = mag.const_array(mfi);
@@ -356,8 +368,9 @@ void AmrMultifluidSolver::applyAmbipolarSTS(int lev, Real time, Real dt_sub, Rea
   const ProblemParams prm = m_prob_params;
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const bool bg = m_physics_config.enable_background_field;
-  const bool check_obs = m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+  const bool check_obs = hasExcludedCells();
   const bool has_flags = (lev < static_cast<int>(m_cell_flags.size()) && m_cell_flags[lev].nComp() > 0 &&
                           m_cell_flags[lev].boxArray() == ba && m_cell_flags[lev].DistributionMap() == dm);
 
@@ -375,11 +388,10 @@ void AmrMultifluidSolver::applyAmbipolarSTS(int lev, Real time, Real dt_sub, Rea
         return;
       }
       if (check_obs) {
-        const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        const Real y = cellCoord(prob_lo, dx, 1, j);
-        const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
         ObstacleState obs;
-        if (ProblemObstacle(x, y, z, time, 0, obs, prm)) {
+        if (excludedCell(mt, x, y, z, time, 0, obs, prm)) {
           ac(i, j, k) = -1.0;
           return;
         }
@@ -393,7 +405,8 @@ void AmrMultifluidSolver::applyAmbipolarSTS(int lev, Real time, Real dt_sub, Rea
       ac(i, j, k) = a;
     });
   }
-  // largest diffusivity a B^2 of the valid cells
+  // largest diffusivity a B^2 of the valid cells (shell: divided by the square of the smallest extent of the cell)
+  const bool shell = mt.on;
   auto const &ac_arrs = acoef.const_arrays();
   auto const &mg_arrs = mag.const_arrays();
   Real eta_max = amrex::ParReduce(amrex::TypeList<amrex::ReduceOpMax>{}, amrex::TypeList<Real>{}, acoef, amrex::IntVect(0),
@@ -403,19 +416,22 @@ void AmrMultifluidSolver::applyAmbipolarSTS(int lev, Real time, Real dt_sub, Rea
                                     Real B[3] = {mg_arrs[b](i, j, k, BX_INDEX), mg_arrs[b](i, j, k, BY_INDEX),
                                                  mg_arrs[b](i, j, k, BZ_INDEX)};
                                     if (bg) {
-                                      const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-                                      const Real y = cellCoord(prob_lo, dx, 1, j);
-                                      const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+                                      Real x, y, z;
+                                      mt.center(i, j, k, x, y, z);
                                       Vector3 B0{0.0, 0.0, 0.0};
                                       ProblemBackgroundField(x, y, z, time, B0, prm);
                                       B[0] += B0.x; B[1] += B0.y; B[2] += B0.z;
                                     }
-                                    return a * (B[0] * B[0] + B[1] * B[1] + B[2] * B[2]);
+                                    const Real eta = a * (B[0] * B[0] + B[1] * B[1] + B[2] * B[2]);
+                                    if (!shell) return eta;
+                                    const Real h = mt.minWidth(i, j, k);
+                                    return eta / (h * h);
                                   });
   amrex::ParallelDescriptor::ReduceRealMax(eta_max);
   if (!(eta_max > 0.0)) return;
   Real min_dx = dx[0];
   for (int d = 1; d < AMREX_SPACEDIM; ++d) min_dx = std::min(min_dx, dx[d]);
+  if (shell) min_dx = 1.0;
   const Real dt_expl = min_dx * min_dx / (2.0 * AMREX_SPACEDIM * eta_max);
   int s = static_cast<int>(std::ceil(0.5 * (std::sqrt(9.0 + 16.0 * dt_sub / dt_expl) - 1.0)));
   s = std::max(s, 2);
@@ -500,8 +516,9 @@ void AmrMultifluidSolver::applyGLMStrangSource(int lev, Real time, Real dt_sub) 
        m_cell_flags[lev].DistributionMap() == m_state.magneticField(lev).DistributionMap());
   auto const &flag_arrays =
       has_flags ? m_cell_flags[lev].const_arrays() : amrex::MultiArray4<const int>{};
-  bool check_obs = m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+  bool check_obs = hasExcludedCells();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   ProblemParams prob = m_prob_params;
   // conserved cleaning energy: heat to the charged species and electrons by heat capacity
   const bool heat = m_glm_energy_conserved && (m_ch_speed > 0.0);
@@ -515,6 +532,8 @@ void AmrMultifluidSolver::applyGLMStrangSource(int lev, Real time, Real dt_sub) 
   }
   const bool has_ee = heat && m_electrons_evolved;
   const Real gamma_e = m_gamma_e;
+  const bool shell = mt.on;
+  const Real damp0 = damp, ach_dt = m_glm_alpha * m_ch_speed * dt_sub;
 
   auto &mag_mf = m_state.magneticField(lev);
   for (amrex::MFIter mfi(mag_mf); mfi.isValid(); ++mfi) {
@@ -532,15 +551,15 @@ void AmrMultifluidSolver::applyGLMStrangSource(int lev, Real time, Real dt_sub) 
         return;
       }
       if (check_obs) {
-        Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        Real y = cellCoord(prob_lo, dx, 1, j);
-        Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
         ObstacleState obs;
-        if (ProblemObstacle(x, y, z, time, 0, obs, prob)) {
+        if (excludedCell(mt, x, y, z, time, 0, obs, prob)) {
           return;
         }
       }
       const Real psi0 = mag_arr(i, j, k, PSI_INDEX);
+      const Real damp = shell ? std::exp(-ach_dt / mt.minWidth(i, j, k)) : damp0;
       mag_arr(i, j, k, PSI_INDEX) *= damp;
       if (heat) {
         const Real q = (1.0 - damp * damp) * psi0 * psi0 * inv_2ch2;   // >= 0
@@ -619,7 +638,7 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
   }
 
   const auto prob_lo = geom[lev].ProbLoArray();
-  bool has_obstacle = m_physics_config.has_obstacle;
+  const CellMetric mt = cellMetric(lev);
   bool enable_bg_field = m_physics_config.enable_background_field;
   const ProblemParams prob_params = m_prob_params;
   Real time = m_cum_time;
@@ -630,7 +649,11 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
        m_cell_flags[lev].DistributionMap() == mag_mf.DistributionMap());
   auto const &flag_arrays =
       has_flags ? m_cell_flags[lev].const_arrays() : amrex::MultiArray4<const int>{};
-  bool check_obs = has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+  bool check_obs = hasExcludedCells();
+  // shell: every cell has its own width, the reduction is over speed / width, cleaning wave included
+  const bool shell = mt.on;
+  const Real ch_shell = (shell && glmActive()) ? m_ch_speed : Real(0.0);
+  if (shell) min_dx = 1.0;
 
   Real max_wave_speed = 0.0;
   // Electron contribution gamma_e p_e of the ion-acoustic speed (zero without evolved electrons)
@@ -663,12 +686,10 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
             return 0.0;
           }
           if (check_obs) {
-            Real x = prob_lo[0] + (i + 0.5) * dx[0];
-            Real y = cellCoord(prob_lo, dx, 1, j);
-            Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2])
-                                           : 0.0;
+            Real x, y, z;
+            mt.center(i, j, k, x, y, z);
             ObstacleState obs;
-            if (ProblemObstacle(x, y, z, time, s, obs, prob_params)) {
+            if (excludedCell(mt, x, y, z, time, s, obs, prob_params)) {
               return 0.0;
             }
           }
@@ -717,9 +738,8 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
           if (lsplit) {
             MagneticState mag_eval = mag;
             if (enable_bg_field) {
-              Real xc = prob_lo[0] + (i + 0.5) * dx[0];
-              Real yc = cellCoord(prob_lo, dx, 1, j);
-              Real zc = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+              Real xc, yc, zc;
+              mt.center(i, j, k, xc, yc, zc);
               Vector3 B0{0.0, 0.0, 0.0};
               ProblemBackgroundField(xc, yc, zc, time, B0, prob_params);
               mag_eval.Bx += B0.x;
@@ -740,9 +760,8 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
           } else if (is_charged) {
             MagneticState mag_eval = mag;
             if (enable_bg_field) {
-              Real xc = prob_lo[0] + (i + 0.5) * dx[0];
-              Real yc = cellCoord(prob_lo, dx, 1, j);
-              Real zc = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+              Real xc, yc, zc;
+              mt.center(i, j, k, xc, yc, zc);
               Vector3 B0{0.0, 0.0, 0.0};
               ProblemBackgroundField(xc, yc, zc, time, B0, prob_params);
               mag_eval.Bx += B0.x;
@@ -771,6 +790,7 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
           }
 
           // NaN from the derived quantities (plasma density, electron pressure, background field) as well
+          if (shell) local_speed = std::max(local_speed, ch_shell) / mt.width(i, j, k);
           return amrex::Math::isfinite(local_speed) ? local_speed : inf;
         });
 
@@ -778,7 +798,7 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
   }
 
   // Include the Dedner GLM cleaning wave speed (set by computeGLMSpeed before the step) to ensure hyperbolic CFL stability
-  if (glmActive()) {
+  if (glmActive() && !shell) {
     max_wave_speed = std::max(max_wave_speed, m_ch_speed);
   }
 
@@ -1327,6 +1347,7 @@ void AmrMultifluidSolver::hydroStepLevel(int lev, Real time, Real dt) {
   // Flux registers: this level is the coarse side of lev+1 and the fine side of lev
   if (lev < finest_level) m_flux_reg[lev + 1]->reset();
   auto accumulateFluxes = [&](FaceFluxData &ff, Real w_dt) {
+    if (m_coupling.r_interface > 0.0) accumulateInterfaceFlux(lev, w_dt, ff);
     const amrex::Real *dxp = geom[lev].CellSize();
     for (amrex::MFIter mfi(m_state.magneticField(lev)); mfi.isValid(); ++mfi) {
       std::array<amrex::FArrayBox const *, AMREX_SPACEDIM> fl;

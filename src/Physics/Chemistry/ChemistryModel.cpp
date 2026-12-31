@@ -78,7 +78,8 @@ const char* tempName(TempMode m) {
 } // namespace
 
 void ChemistryModel::load(const std::string& path, const ProblemParams& params, const CodeUnits& units) {
-    if (g_model) amrex::Abort("ChemistryModel::load: the chemistry file is already loaded");
+    if (g_model && g_model->data().path == path) return;   // the solver of the spherical shell uses the model of the run
+    if (g_model) amrex::Abort("ChemistryModel::load: another chemistry file is already loaded");
     g_model.reset(new ChemistryModel(readChemistryFile(path, params), units));
     s_model = g_model.get();
     // the PARSER executors belong to AMReX: release the model before AMReX finalizes, not at program exit

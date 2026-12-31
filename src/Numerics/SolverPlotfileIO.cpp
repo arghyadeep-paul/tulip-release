@@ -306,6 +306,7 @@ void AmrMultifluidSolver::restart(const std::string &restart_file) {
     // Subtract B0 to recover the evolved perturbation field B1 for internal solver state.
     if (m_physics_config.enable_background_field) {
       const auto prob_lo = geom[lev].ProbLoArray();
+      const CellMetric mt = cellMetric(lev);
       const auto dx = geom[lev].CellSizeArray();
       const ProblemParams prob_params = m_prob_params;
       Real time = m_cum_time;
@@ -315,9 +316,8 @@ void AmrMultifluidSolver::restart(const std::string &restart_file) {
         auto mag_arr = mag_mf.array(mfi);
 
         amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-          Real x = prob_lo[0] + (i + 0.5) * dx[0];
-          Real y = cellCoord(prob_lo, dx, 1, j);
-          Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+          Real x, y, z;
+          mt.center(i, j, k, x, y, z);
           Vector3 B0{0.0, 0.0, 0.0};
           ProblemBackgroundField(x, y, z, time, B0, prob_params);
 
@@ -456,6 +456,7 @@ void AmrMultifluidSolver::restart(const std::string &restart_file) {
     for (int d = 0; d < AMREX_SPACEDIM; ++d) { olo[d] = geom[shift].ProbLo(d) + slo[d] * geom[shift].CellSize(d); odx[d] = geom[shift].CellSize(d); }
     for (int lev = 0; lev < shift; ++lev) {
       const auto plo = geom[lev].ProbLoArray();
+      const CellMetric mt = cellMetric(lev);
       const auto ldx = geom[lev].CellSizeArray();
       for (amrex::MFIter mfi(m_state.magneticField(lev)); mfi.isValid(); ++mfi) {
         SpeciesRhsArrays cons{};
@@ -543,8 +544,9 @@ void AmrMultifluidSolver::writePlotfile() {
   // Radiation diagnostics are computed from the current state (the transport is a pure function of the state)
   if (has_photoion) {
     m_source_manager.prepareHierarchy(m_state, geom, finest_level, m_cum_time, 0.0);
-    const PhotonBudget pb = photoion->photonBudget(geom);
-    amrex::Print() << "  [photoionization] photon budget: in " << pb.total(pb.inflow) << ", out "
+    // on the shell the lines cross the cells at an angle: no budget of cell faces
+    const PhotonBudget pb = m_is_shell ? PhotonBudget{} : photoion->photonBudget(geom);
+    if (!m_is_shell) amrex::Print() << "  [photoionization] photon budget: in " << pb.total(pb.inflow) << ", out "
                    << pb.total(pb.outflow) << ", absorbed in gas " << pb.total(pb.gas_absorbed)
                    << ", by bodies " << pb.total(pb.body_absorbed) << " (imbalance " << pb.relativeImbalance()
                    << ", transport passes " << photoion->transport().lastPassCount() << ")\n";
@@ -561,7 +563,7 @@ void AmrMultifluidSolver::writePlotfile() {
   // tulip.glm_energy = conserved: the cleaning energy psi^2 / (2 c_h^2) of the step (part of the total energy)
   const bool plot_cleaning_energy = m_glm_energy_conserved;
   int ncomp =
-      num_sp * ncomp_sp + NUM_MAG_VARS + num_electron_vars + num_radiation_vars + (plot_cleaning_energy ? 1 : 0);
+      num_sp * ncomp_sp + NUM_MAG_VARS + num_electron_vars + num_radiation_vars + (plot_cleaning_energy ? 1 : 0) + (m_is_shell ? 4 : 0);
 
   // Construct descriptor names for all output variables
   amrex::Vector<std::string> varnames;
@@ -605,6 +607,8 @@ void AmrMultifluidSolver::writePlotfile() {
     varnames.push_back("rad_ionization");
   }
   if (plot_cleaning_energy) varnames.push_back("cleaning_energy");
+  // the shell is written in its index space: positions of the cell centres and cell volumes
+  if (m_is_shell) for (const char *v : {"x", "y", "z", "volume"}) varnames.push_back(v);
 
   // Allocate MultiFabs on each active AMR level to stage plot data
   amrex::Vector<amrex::MultiFab> plotmf(finest_level + 1);
@@ -665,6 +669,7 @@ void AmrMultifluidSolver::writePlotfile() {
     // When background field is enabled, write total magnetic field B = B0 + B1 to output files
     if (m_physics_config.enable_background_field) {
       const auto prob_lo = geom[lev].ProbLoArray();
+      const CellMetric mt = cellMetric(lev);
       const auto dx = geom[lev].CellSizeArray();
       const ProblemParams prob_params = m_prob_params;
       Real time = m_cum_time;
@@ -676,9 +681,8 @@ void AmrMultifluidSolver::writePlotfile() {
         auto mag_arr = mag_mf.const_array(mfi);
 
         amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-          Real x = prob_lo[0] + (i + 0.5) * dx[0];
-          Real y = cellCoord(prob_lo, dx, 1, j);
-          Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+          Real x, y, z;
+          mt.center(i, j, k, x, y, z);
           Vector3 B0{0.0, 0.0, 0.0};
           ProblemBackgroundField(x, y, z, time, B0, prob_params);
 
@@ -755,6 +759,8 @@ void AmrMultifluidSolver::writePlotfile() {
         auto mag_arr = m_state.magneticField(lev).const_array(mfi);
         auto ee_arr = has_ee_rad ? m_state.electronEntropy(lev).const_array(mfi) : amrex::Array4<const Real>{};
         auto flux_arr = have_lev ? photoion->transport().fluxIn(lev).const_array(mfi) : amrex::Array4<const Real>{};
+        auto path_arr = photoion->paths() ? photoion->paths()->const_array(mfi) : amrex::Array4<const Real>{};
+        Real path[PhotoionizationEngine::PathComp::count];
         const auto lo = amrex::lbound(box);
         const auto hi = amrex::ubound(box);
         for (int k = lo.z; k <= hi.z; ++k) {
@@ -775,7 +781,8 @@ void AmrMultifluidSolver::writePlotfile() {
                   const Real n_e_c = StateVectorView(y_rad.data(), num_sp).getElectronDensity(m_state.registry());
                   y_rad[num_sp * NUM_ODE_VARS + NUM_MAG_VARS] = electronEnergyFromEntropy(ee_arr(i, j, k, 0), n_e_c, m_gamma_e);
                 }
-                r = photoion->cellRates(m_state.registry(), y_rad.data(), f_rad.data(), i, j, k, lev);
+                if (path_arr) for (int c = 0; c < PhotoionizationEngine::PathComp::count; ++c) path[c] = path_arr(i, j, k, c);
+                r = photoion->cellRates(m_state.registry(), y_rad.data(), f_rad.data(), i, j, k, lev, path_arr ? path : nullptr);
               }
               plot_arr(i, j, k, icomp) = tot_flux;
               plot_arr(i, j, k, icomp + 1) = r.heating;
@@ -800,6 +807,18 @@ void AmrMultifluidSolver::writePlotfile() {
     }
   }
 
+  if (m_is_shell) {
+    const CellMetric mt = cellMetric(0);
+    for (amrex::MFIter mfi(plotmf[0]); mfi.isValid(); ++mfi) {
+      auto plot_arr = plotmf[0].array(mfi);
+      const int ic = ncomp - 4;
+      amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+        mt.center(i, j, k, plot_arr(i, j, k, ic), plot_arr(i, j, k, ic + 1), plot_arr(i, j, k, ic + 2));
+        plot_arr(i, j, k, ic + 3) = 1.0 / mt.invVolume(i, j, k);
+      });
+    }
+  }
+
   // Integrated radiation diagnostics of the state at the time of the output
   if (has_photoion) {
     const int nb_rad = photoion->chemistry().numBins();
@@ -811,6 +830,7 @@ void AmrMultifluidSolver::writePlotfile() {
       if (!photoion->transport().hasLevel(lev)) continue;
       Real vol = 1.0;
       for (int d = 0; d < AMREX_SPACEDIM; ++d) vol *= geom[lev].CellSize(d);
+      const CellMetric mt_rad = cellMetric(lev);
       amrex::iMultiFab cover;
       if (lev < finest_level) cover = amrex::makeFineMask(boxArray(lev), DistributionMap(lev), boxArray(lev + 1), refRatio(lev), 0, 1);
       amrex::Gpu::streamSynchronize(); // host loop below
@@ -821,6 +841,8 @@ void AmrMultifluidSolver::writePlotfile() {
         auto mag_arr = m_state.magneticField(lev).const_array(mfi);
         auto ee_arr = has_ee_rad ? m_state.electronEntropy(lev).const_array(mfi) : amrex::Array4<const Real>{};
         auto flux_arr = photoion->transport().fluxIn(lev).const_array(mfi);
+        auto path_arr = photoion->paths() ? photoion->paths()->const_array(mfi) : amrex::Array4<const Real>{};
+        Real path[PhotoionizationEngine::PathComp::count];
         amrex::Array4<const int> cov = (lev < finest_level) ? cover.const_array(mfi) : amrex::Array4<const int>{};
         const auto lo = amrex::lbound(box);
         const auto hi = amrex::ubound(box);
@@ -828,6 +850,15 @@ void AmrMultifluidSolver::writePlotfile() {
           for (int j = lo.y; j <= hi.y; ++j) {
             for (int i = lo.x; i <= hi.x; ++i) {
               if (lev < finest_level && cov(i, j, k)) continue;
+              Real x, y, z;
+              mt_rad.center(i, j, k, x, y, z);
+              const Real r2 = x * x + y * y + z * z;
+              if (m_is_shell) {
+                vol = 1.0 / mt_rad.invVolume(i, j, k);
+                if (m_interface_radius > 0.0 && r2 >= m_interface_radius * m_interface_radius) continue;   // counted on the Cartesian grid
+              } else if (mt_rad.r_cover > 0.0 && r2 < mt_rad.r_cover * mt_rad.r_cover) {
+                continue;   // counted on the shell
+              }
               Real tot_flux = 0.0;
               for (int b = 0; b < nb_rad; ++b) { f_rad[b] = flux_arr(i, j, k, b); tot_flux += f_rad[b]; }
               if (!(tot_flux > 0.0)) continue;
@@ -839,7 +870,8 @@ void AmrMultifluidSolver::writePlotfile() {
                 const Real n_e_c = StateVectorView(y_rad.data(), num_sp).getElectronDensity(m_state.registry());
                 y_rad[num_sp * NUM_ODE_VARS + NUM_MAG_VARS] = electronEnergyFromEntropy(ee_arr(i, j, k, 0), n_e_c, m_gamma_e);
               }
-              const PhotoCellRates r = photoion->cellRates(m_state.registry(), y_rad.data(), f_rad.data(), i, j, k, lev);
+              if (path_arr) for (int c = 0; c < PhotoionizationEngine::PathComp::count; ++c) path[c] = path_arr(i, j, k, c);
+              const PhotoCellRates r = photoion->cellRates(m_state.registry(), y_rad.data(), f_rad.data(), i, j, k, lev, path_arr ? path : nullptr);
               tot[0] += r.absorbed * vol; tot[1] += r.ionizations * vol; tot[2] += r.heating * vol;
               tot[3] += r.secondary_requested * vol; tot[4] += r.secondary_kept * vol;
             }
@@ -848,7 +880,7 @@ void AmrMultifluidSolver::writePlotfile() {
       }
     }
     amrex::ParallelDescriptor::ReduceRealSum(tot, 5);
-    amrex::Print() << "  [photoionization] integrated rates (code units): absorbed " << tot[0] << ", ionizations " << tot[1]
+    amrex::Print() << (m_is_shell ? "  [photoionization, shell]" : "  [photoionization]") << " integrated rates (code units): absorbed " << tot[0] << ", ionizations " << tot[1]
                    << ", heating " << tot[2] << "\n";
     if (tot[3] > 0.0) {
       amrex::Print() << "  [photoionization] energy-budget guard removed " << 100.0 * (1.0 - tot[4] / tot[3])
@@ -880,6 +912,7 @@ void AmrMultifluidSolver::writePlotfile() {
       if (n_dt - plot_number > 1.0e-6) ++plot_number;
     }
   }
+  if (m_plot_number >= 0) plot_number = m_plot_number;
   std::string plotfilename = amrex::Concatenate(m_plot_file_prefix, plot_number, 5);
 
   if (m_only_rank0_io) {
@@ -919,8 +952,15 @@ void AmrMultifluidSolver::writePlotfile() {
         amrex::Vector<int>(finest_level + 1, m_step_count), ref_ratio_vec);
   }
 
+  // the shell: its own plotfile (<prefix>_shell_<number>) and its complete state for a restart, inside this plotfile
+  if (m_shell) {
+    m_shell->m_plot_number = plot_number;
+    m_shell->writePlotfile();
+    writeShellState(plotfilename + "/shell");
+  }
+
   // IO Rank updates plots.visit index file
-  if (amrex::ParallelDescriptor::IOProcessor()) {
+  if (!m_is_shell && amrex::ParallelDescriptor::IOProcessor()) {
     updateVisitFile();
   }
 }

@@ -1,0 +1,147 @@
+\chapter{The Spherical Shell}
+\label{ch:shell}
+
+The lower atmosphere of a planet is thin. Its scale height may be a tenth or a hundredth of the radius of the planet, and it needs a few cells in each scale height. On a Cartesian grid these cells are small in all three directions, although the atmosphere varies quickly only along the radius. They cover the whole surface of the planet, and they also set a small time step. In a three-dimensional escape model, most of the computing time is often spent on this layer.
+
+With the spherical shell, TULIP solves the base of the atmosphere on a second grid that fits the sphere. Its cells are thin along the radius and wide along the surface. The Cartesian grid starts higher up, where larger cells are sufficient. The two grids exchange their solutions at every coarse step, in both directions (Figure~\ref{fig:shell}). The shell is available in 3D and is off by default.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{images/spherical_shell.pdf}
+\caption{The example \file{Problems/shell\_wind} in the plane $y=0$. Left: the Cartesian grid, whose cells end at 1/16 of the planetary radius, and the shell between $r_{\min}=1$ and $r_{\max}=1.81$. The two grids are coupled at the red circle, $r_{\rm interface}=1.5$. Right: the density of the wind at $t=10$, interpolated between the cells, with the magnetic field lines (white). Inside the red circle it is the solution of the shell.}
+\label{fig:shell}
+\end{figure}
+
+\section{Using the shell}
+A section \code{[shell]} in the deck switches the shell on. The problem needs no change: the shell takes its species, sources, body and background field from the same hooks.
+\begin{lstlisting}
+[shell]
+r_min       = 1.0      # surface of the body of ProblemObstacle
+r_interface = 1.5      # the shell below, the Cartesian grid above
+r_max       = 1.8125   # outer edge of the shell
+nr          = 16       # radial cells
+stretch     = 1.0615   # every radial cell is thicker than the one below
+n           = 24       # six panels of 24 x 24 columns
+\end{lstlisting}
+The key \key{shell.r\_interface} couples the two grids. Without it (and without \key{shell.alone}) the section has no effect.
+
+\paragraph{Remove the fine levels at the base.} The shell saves time only if the Cartesian grid no longer resolves the base. Lower \key{amr.max\_level} and the radii in \code{ProblemTagCell} so that the finest Cartesian cells are those needed at the interface.
+
+\paragraph{Choosing the radii.} These conditions must hold. The run stops at start-up if cells of the shell lie inside the body, or if one of the last two is not met.
+\begin{itemize}
+    \item The body of \code{ProblemObstacle} is a sphere around the origin, and \key{shell.r\_min} is its radius. A larger \key{shell.r\_min} is not detected.
+    \item The shell extends at least $\sqrt3$ Cartesian cells beyond the interface, because its outer ghost cells are interpolated from Cartesian cells above the interface. The whole shell lies inside the domain.
+    \item With photoionization, the light enters the domain in front of the shell: $x_{\min}<-r_{\max}$.
+\end{itemize}
+Put the interface where the scale height has grown to about four Cartesian cells. With fewer, the Cartesian grid does not resolve the gas that leaves the shell, and the mass-loss rate changes (Section~\ref{sec:shell_example} gives an example). The higher the interface lies, the larger the Cartesian cells can be, but the shell becomes thicker and its angular cells wider.
+
+\paragraph{Choosing the cells.} With a first radial cell $\Delta r_1$ and the ratio $q=$~\key{shell.stretch}, the $n_r$ radial cells span
+\begin{equation}
+r_{\max}-r_{\min}=\Delta r_1\,\frac{q^{\,n_r}-1}{q-1}.
+\end{equation}
+Choose $\Delta r_1$ for the scale height at the base (3 to 4 cells per scale height) and $q$ such that the outermost radial cells are about as large as the Cartesian ones. An angular cell at the interface is about $\pi r_{\rm interface}/(2n)$ wide. It should also be close to a Cartesian cell there, or smaller if the flow has finer structure along the surface.
+
+\paragraph{Output and restart.} Every plotfile \file{plt00010} is accompanied by \file{plt\_shell\_00010}, which holds the shell. It has one level, in the index space of the shell, and the additional variables \code{x}, \code{y}, \code{z} (the cell centres) and \code{volume}. The directory \file{shell} inside \file{plt00010} holds the exact state for a restart, which needs no other key than usual (Section~\ref{sec:restart}). In the plotfile of the Cartesian grid, the cells below the interface hold the solution of the shell.
+
+\section{The grid}
+The shell is an equiangular \emph{cubed sphere} \citep{ronchi1996}: the sphere is divided into six equal panels, the projected faces of a cube, and each panel into $n\times n$ columns. This avoids the poles of a grid in latitude and longitude, where the cells become very narrow. Every column has $n_r$ radial cells. All faces between columns lie in planes through the centre of the sphere, and all others on spheres. Their areas, the normals and the volumes are known exactly.
+
+Momentum and magnetic field keep their Cartesian components on the shell. There are therefore no geometric source terms, and nothing has to be transformed from panel to panel. To compute the flux through a face, the states on its two sides are rotated to the normal of the face, the Riemann problem of Chapter~\ref{ch:numerics} is solved, and the result is rotated back. Ghost cells beyond the edge of a panel are interpolated in the neighbouring one. The two panels that share an edge use the same flux there, so nothing is lost between them.
+
+Apart from the geometry, the shell runs the same code as the Cartesian levels. Species, collisions, chemistry, cooling, all electron models, the gyro coupling, the force split, trace species, the dual energy, the Lorentz split, body forces, the Coriolis force and the background field all work on it. The shell takes its own time steps, as many as it needs within one coarse step.
+
+\section{Hydrostatic balance}
+\label{sec:shell_balance}
+In an atmosphere at rest the pressure gradient balances gravity. In a finite-volume scheme, the pressure gradient is a difference between two faces and gravity is a source term in the cell. The two cancel only up to the error of the reconstruction, even if the initial state is exactly hydrostatic. What remains accelerates the gas in every step. At the base this is a serious error, because the two forces are much larger than the net force that drives the wind.
+
+The shell therefore reconstructs the pressure differently along the radius (\key{shell.well\_balanced}, on by default). The method belongs to the family of well-balanced schemes \citep[for example][]{botta2004,kappeli2016}. In each cell, let $r_c$ be the radius of the centre, $p_c$ and $\rho_c$ the pressure and the density, and $GM_c$ the product of $r_c^2$ and the radial acceleration given by the problem. The isothermal hydrostatic profile through this cell is
+\begin{equation}
+p_h(r)=p_c\exp\left[\frac{GM_c\,\rho_c}{p_c}\left(\frac1r-\frac1{r_c}\right)\right].
+\end{equation}
+The pressure is written as $p=p_h\,e^{w}$, and the scheme reconstructs the deviation $w$ and the ratio $p/\rho$ instead of $p$ and $\rho$. The gravity source is the pressure force of the same profile $p_h$. For an isothermal gas at rest $w=0$ everywhere, and the two forces cancel to round-off with any number of cells. A flow is not forced towards equilibrium: any deviation is in $w$ and in $p/\rho$, and is treated to second order.
+
+The effect on two tests with exact solutions, an isothermal atmosphere at rest and the steady wind of \citet{parker1960}:
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{4}{c}{\key{shell.well\_balanced}} \\
+ & 0 & 1 & 0 & 1 \\
+\midrule
+Cells & \multicolumn{2}{c}{Mach number of the gas at rest} & \multicolumn{2}{c}{error of the mass-loss rate} \\
+\midrule
+1 per scale height; $n_r=8$ & $3.4\times10^{-2}$ & $4\times10^{-15}$ & 150\,\% & 35\,\% \\
+2; $n_r=16$ & $3.0\times10^{-3}$ & $4\times10^{-15}$ & 53\,\% & 6.3\,\% \\
+4; $n_r=32$ & $2.8\times10^{-4}$ & $4\times10^{-15}$ & 11\,\% & 0.9\,\% \\
+8; $n_r=64$ & $3.3\times10^{-5}$ & $7\times10^{-15}$ & 1.0\,\% & 0.2\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+The first number of each row belongs to the atmosphere, $n_r$ to the wind.
+
+\section{The coupling}
+\label{sec:shell_coupling}
+One coarse step from $t$ to $t+\Delta t$ proceeds as follows:
+\begin{enumerate}
+    \item The outer ghost cells of the shell take the Cartesian solution at $t$, interpolated in space. During the step they are extrapolated linearly in time from the last two exchanges.
+    \item The shell advances to $t+\Delta t$.
+    \item The Cartesian levels advance. Their cells below the interface are not solved: they take the solution of the shell, interpolated in space and, between $t$ and $t+\Delta t$, in time.
+\end{enumerate}
+The solution thus passes the interface in both directions. In smooth flows (an advected blob, an Alfv\'en wave), the errors on both grids fall with the second order of the scheme.
+
+\paragraph{Conservation.} The two grids compute the flux through the interface independently, so the mass that leaves the shell differs slightly from the mass that enters the Cartesian grid. With \key{shell.flux\_correction = 1} (the default), the difference is measured in every step, species by species, and added to the first two layers of Cartesian cells above the interface in the next one. Mass is then conserved over time. Momentum and energy are \emph{not} corrected in this way. Their fluxes on the two sides agree to the accuracy of the scheme only. \key{shell.monitor\_int}~$=m$ prints the masses that passed the interface every $m$ steps.
+
+\paragraph{The inner boundary.} The default \key{shell.inner\_bc = body} uses the state of \code{ProblemObstacle} below $r_{\min}$, as the Cartesian grid does. With \code{body\_flow}, only the density and the pressure come from there, and the velocity follows from the mass flux of the first cell. The usual types of Section~\ref{sec:boundaries} are also available, with the radius as the normal.
+
+\section{Radiation}
+\label{sec:shell_radiation}
+The photons still travel along $+x$. On the shell, TULIP follows the straight line through every cell from the outer edge of the shell, and integrates the density of every absorber along it. The flux of each spectral bin in the cell is the flux that arrives at the shell times the attenuation along this line. A line that meets the planet ends there, which gives the shadow. Behind the interface, the Cartesian rays continue with the flux that has crossed the shell. The rates, the heating and the photoelectrons are those of Section~\ref{sec:photo}.
+
+Every MPI rank holds the densities of the absorbers of the whole shell, 8 bytes per cell and absorber. The line of the log with the photon budget counts the Cartesian grid only; a second line, \code{[photoionization, shell]}, gives the rates integrated over the shell.
+
+\section{Cost and accuracy: an example}
+\label{sec:shell_example}
+\file{Problems/shell\_wind} is the magnetized wind of a hypothetical planet. The gas is nearly isothermal ($\gamma=1.02$), and its scale height is 0.11 planetary radii at the base and about 0.25 at the interface, $r=1.5$. The deck \file{tulip.params} uses the shell, and its finest Cartesian cells are 1/16. The deck \file{tulip\_cartesian.params} has no shell and one more level, with cells of 1/32 at the base. Beyond the interface the two grids have the same cells.
+
+The table gives the mass-loss rate at $t=10$, averaged over $1.85<r<2.35$, and the computing time on 6 cores of a laptop. The time was measured with the dipole, from $t=9$ to 9.5. Without the field, the exact rate is that of the steady wind \citep{parker1960}, 0.0737.
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+ & \multicolumn{2}{c}{Mass-loss rate} & Seconds \\
+ & no field & dipole & per time unit \\
+\midrule
+Cartesian grid only & 0.0730 & 0.0709 & 366 \\
+Shell, Cartesian cells of 1/16 at the interface & 0.0733 & 0.0694 & 95 \\
+Shell with twice as many columns ($n=48$) & -- & 0.0700 & -- \\
+Shell, Cartesian cells of 1/8 at the interface & 0.0721 & 0.0661 & 36 \\
+\bottomrule
+\end{tabular}
+\end{center}
+With the shell, the example runs 3.8 times faster. Without the field, both grids are within 1\,\% of the exact rate. With the dipole, the rates differ by 2\,\%, and by 1.3\,\% with twice as many columns.
+
+The last row shows what happens when the Cartesian cells are too large. The scale height at the interface then has only two cells. The run is ten times faster than the Cartesian one, but with the dipole its mass-loss rate is 7\,\% too low. The missing resolution is in the Cartesian grid, not in the shell: more columns hardly change this rate (0.0665).
+
+\paragraph{How much time the shell saves.} The gain depends on how many Cartesian levels the shell replaces, which follows from how much the scale height grows between the base and the interface. In this example it grows by a factor of 2.3, and the shell replaces one level. In a planetary atmosphere that is heated from about $10^3$ to $10^4$~K it grows more, and more levels can be left out. Each further level at the base costs the Cartesian grid more than it costs the shell, which needs only more radial cells and shorter steps. The gain should therefore be larger, but it has not been measured for more than one level. If the shell replaces no level, it saves almost nothing. The rest of the domain costs the same with and without the shell.
+
+\paragraph{With chemistry and radiation.} A second test used a hypothetical planet with six species of hydrogen and helium, their chemistry, ray-traced stellar light, tides and the Coriolis force. A dense front expands from the base through the interface. With the same Cartesian cells beyond the interface (1/16), the mean densities of hydrogen in thin layers differ by less than 5\,\% between the runs with and without the shell while the front passes. Behind it, the species that are rare there (protons and metastable helium) differ by up to 15\,\%. Ahead of it, all species agree to 0.1\,\%. With cells of 1/8, which give the scale height behind the front one to two cells, the difference reaches 25\,\% at the front. The base of this planet needs no finer cells than the interface, so at equal resolution the shell saves only about a tenth of the time.
+
+\section{Limits}
+\begin{itemize}
+    \item The shell exists in 3D only, for one spherical body at the origin.
+    \item The base must be smooth along the surface on the scale of the angular cells. The shell itself is not refined.
+    \item Edges of a shadow and sharp fronts are captured to first order. In shell cells that a ray touches almost tangentially, the absorbed flux converges more slowly than second order (order 1.5 to 1.9 in tests).
+    \item The balance of Section~\ref{sec:shell_balance} is exact for isothermal gas at rest. With a temperature gradient it is second order. The balance is applied to every species with its own pressure and the acceleration that acts on it.
+    \item The exchange between the grids runs on the CPU. The shell has not been tested on GPUs.
+\end{itemize}
+
+\section{Tests}
+\label{sec:shell_tests}
+The shell was compared with exact solutions and with the Cartesian grid:
+\begin{itemize}
+    \item On the shell alone: uniform flow, an isothermal and a polytropic atmosphere, an advected blob, a circularly polarized Alfv\'en wave, a steady transonic wind, and a flux tube.
+    \item Coupled to the Cartesian grid: the same flows across the interface, with refined regions that move through it, with reflecting planes, with and without sub-cycling, and with restarts on another number of ranks.
+    \item The local physics: 19 combinations of collisions, reactions, cooling, electron models, trace species, the Lorentz split, the dual energy and the Coriolis force give the same result in a cell of the shell as in a Cartesian cell, to round-off.
+    \item The transport: a flow with 18 combinations of these options on both grids. The two solutions approach each other as the cells become smaller.
+    \item Radiation: the attenuation along rays against exact columns, and ionization fronts against the Cartesian grid.
+\end{itemize}

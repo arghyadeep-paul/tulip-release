@@ -52,6 +52,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -88,6 +89,18 @@ public:
 
     void setCellFlags(const amrex::Vector<amrex::iMultiFab>* flags) override { m_flags = flags; }
 
+    // Spherical shell (SolverShell.cpp). On the shell a cell is not crossed along a grid direction: the solver of the shell computes
+    // the fluxes, the length of the path in every cell and its position. On the Cartesian grid the transmission of the cells that
+    // belong to the shell follows from the densities of the shell.
+    /// flux: flux entering the cells, one component per bin; path: PathComp::count components
+    struct PathComp { enum : int { length = 0, x, y, z, count }; };
+    using FluxSolver = std::function<void(const MultifluidState& state, Real time, amrex::MultiFab& flux, amrex::MultiFab& path)>;
+    void setFluxSolver(FluxSolver f) { m_flux_solver = std::move(f); }
+    using TransmissionHook = std::function<void(int lev, Real time, amrex::MultiFab& tr)>;
+    void setTransmissionHook(TransmissionHook f) { m_transmission_hook = std::move(f); }
+    /// Path data of the cells (nullptr on the Cartesian grid)
+    const amrex::MultiFab* paths() const { return m_flux_solver ? &m_path : nullptr; }
+
     /**
      * @brief Assembles the transmissions of levels 0..finest_level and solves the photon transport.
      */
@@ -120,6 +133,16 @@ public:
                    const amrex::Vector<amrex::Geometry>& geom, int finest_level, Real time) {
         const int nlev = finest_level + 1;
         const int nb = m_chem->numBins();
+        if (m_flux_solver) {
+            const auto& mag = state.magneticField(0);
+            amrex::MultiFab& flux = m_transport.defineFluxOnly(mag.boxArray(), mag.DistributionMap(), nb);
+            if (m_path.empty() || m_path.boxArray() != mag.boxArray() || m_path.DistributionMap() != mag.DistributionMap())
+                m_path.define(mag.boxArray(), mag.DistributionMap(), PathComp::count, 0);
+            m_flux_solver(state, time, flux, m_path);
+            m_have_rays = true;
+            m_ray_levels = 1;
+            return;
+        }
         amrex::Vector<amrex::Geometry> g(nlev);
         amrex::Vector<amrex::BoxArray> ba(nlev);
         amrex::Vector<amrex::DistributionMapping> dm(nlev);
@@ -142,6 +165,7 @@ public:
             const amrex::iMultiFab* flags =
                 (m_flags && lev < static_cast<int>(m_flags->size()) && (*m_flags)[lev].size() > 0) ? &(*m_flags)[lev] : nullptr;
             m_chem->computeTransmission(g[lev], rho, flags, m_transport.level(lev).tr);
+            if (m_transmission_hook) m_transmission_hook(lev, time, m_transport.level(lev).tr);
         }
 
         const ProblemParams prob = m_params;
@@ -166,6 +190,8 @@ public:
     void setFabContext(const amrex::MFIter& mfi, int lev) override {
         m_has_flux = m_have_rays && lev < m_ray_levels && m_transport.hasLevel(lev);
         if (m_has_flux) m_flux_arr = m_transport.fluxIn(lev).const_array(mfi);
+        m_has_path = m_has_flux && m_flux_solver;
+        if (m_has_path) m_path_arr = m_path.const_array(mfi);
     }
 
     void setCellContext(int i, int j, int k, int lev) override {
@@ -173,6 +199,7 @@ public:
         const int nb = m_chem->numBins();
         m_flux.resize(nb);
         for (int b = 0; b < nb; ++b) m_flux[b] = m_has_flux ? m_flux_arr(i, j, k, b) : Real(0.0);
+        if (m_has_path) for (int c = 0; c < PathComp::count; ++c) m_cell_path[c] = m_path_arr(i, j, k, c);
     }
 
     bool isActive(const SpeciesRegistry& registry, const Real* y) const override {
@@ -190,7 +217,7 @@ public:
 
     void computeRHS(const SpeciesRegistry& registry, const Real* y, Real* dydt, Real time) const override {
         amrex::ignore_unused(time);
-        evaluate(registry, y, m_flux.data(), m_ci, m_cj, m_ck, m_cl, dydt, nullptr);
+        evaluate(registry, y, m_flux.data(), m_ci, m_cj, m_ck, m_cl, dydt, nullptr, m_has_path ? m_cell_path : nullptr);
     }
 
     /// Direct injection of the incident photon fluxes of the current cell (one value per spectral bin). Used by
@@ -209,11 +236,11 @@ public:
         evaluate(registry, y, flux, i, j, k, lev, dydt, diag);
     }
 
-    /// Diagnostic rates of a cell for a given incident flux vector (no ODE contribution)
+    /// Diagnostic rates of a cell for a given incident flux vector (no ODE contribution); path: PathComp values on the shell
     PhotoCellRates cellRates(const SpeciesRegistry& registry, const Real* y, const Real* flux,
-                             int i, int j, int k, int lev) const {
+                             int i, int j, int k, int lev, const Real* path = nullptr) const {
         PhotoCellRates r;
-        evaluate(registry, y, flux, i, j, k, lev, nullptr, &r);
+        evaluate(registry, y, flux, i, j, k, lev, nullptr, &r, path);
         return r;
     }
 
@@ -229,7 +256,7 @@ private:
 
     /// Core evaluation shared by the ODE right-hand side and the diagnostics
     void evaluate(const SpeciesRegistry& registry, const Real* y, const Real* flux,
-                  int ci, int cj, int ck, int clev, Real* dydt, PhotoCellRates* diag) const
+                  int ci, int cj, int ck, int clev, Real* dydt, PhotoCellRates* diag, const Real* path = nullptr) const
     {
         const int num_sp = registry.numSpecies();
         const int nb = m_chem->numBins();
@@ -259,14 +286,20 @@ private:
         cell.n_heavy = n_heavy;
         cell.n_e = state.getElectronDensity(registry);
         cell.x_e = cell.n_e / n_heavy;
-        if (clev < static_cast<int>(m_dx.size())) {
+        if (path) {
+            cell.x = path[PathComp::x];
+            cell.y = path[PathComp::y];
+#if (AMREX_SPACEDIM == 3)
+            cell.z = path[PathComp::z];
+#endif
+        } else if (clev < static_cast<int>(m_dx.size())) {
             cell.x = m_prob_lo[clev][0] + (ci + 0.5) * m_dx[clev][0];
             cell.y = m_prob_lo[clev][1] + (cj + 0.5) * m_dx[clev][1];
 #if (AMREX_SPACEDIM == 3)
             cell.z = m_prob_lo[clev][2] + (ck + 0.5) * m_dx[clev][2];
 #endif
         }
-        const Real dx = (clev < static_cast<int>(m_dx.size())) ? m_dx[clev][0] : Real(1.0);
+        const Real dx = path ? path[PathComp::length] : (clev < static_cast<int>(m_dx.size())) ? m_dx[clev][0] : Real(1.0);
         const bool rad_pressure = m_chem->radiationPressure();
         const Real c_code = m_chem->speedOfLight();
         const Real sec_floor = m_chem->secondaryFloor();
@@ -397,6 +430,9 @@ private:
     RayTransportX m_transport;
     bool m_have_rays{false};
     int m_ray_levels{0};
+    FluxSolver m_flux_solver;
+    TransmissionHook m_transmission_hook;
+    amrex::MultiFab m_path;
 
     std::vector<amrex::GpuArray<Real, AMREX_SPACEDIM>> m_dx;
     std::vector<amrex::GpuArray<Real, AMREX_SPACEDIM>> m_prob_lo;
@@ -404,6 +440,9 @@ private:
     // Cell / FAB context for the ODE callbacks
     bool m_has_flux{false};
     amrex::Array4<const Real> m_flux_arr;
+    bool m_has_path{false};
+    amrex::Array4<const Real> m_path_arr;
+    Real m_cell_path[PathComp::count]{};
     std::vector<Real> m_flux;
     int m_ci{0}, m_cj{0}, m_ck{0}, m_cl{0};
 

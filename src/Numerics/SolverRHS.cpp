@@ -102,6 +102,13 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
 
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
+  // spherical shell (CellMetric.H): the fluxes are stored multiplied by the area of their face; radial walls and boundary slopes
+  const bool shell = mt.on;
+  const ShellRadialEdges redge = shellRadialEdges();
+  amrex::MultiFab radial_g;   // radial acceleration of every species (well-balanced radial reconstruction)
+  if (shell && m_shell_well_balanced) computeRadialAcceleration(lev, time, radial_g);
+  const bool balanced = radial_g.ok();
   const int num_sp = m_state.registry().numSpecies();
   const FluxLayout lay = fluxLayout();
   // GLM speed of the fluxes: 0 (no cleaning wave) when the field is not evolved
@@ -122,7 +129,7 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
       bdom_hi[d] = dom.bigEnd(d);
       for (int side = 0; side < 2; ++side) {
         int mode = kBoundarySlopeNone;
-        if (boundary_slopes && !geom[lev].isPeriodic(d)) {
+        if (boundary_slopes && !shell && !geom[lev].isPeriodic(d)) {
           if (m_bc_type[d][side] == BoundaryType::Reflective) mode = kBoundarySlopeReflect;
           else if (m_bc_type[d][side] == BoundaryType::ZeroGradient) mode = kBoundarySlopeCopy;
         }
@@ -313,6 +320,35 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
           }
           SpeciesPrimitiveState bulk_right_L, bulk_left_R;
           MagneticState dummy_m, mag_right_L, mag_left_R;
+          if (shell) {
+            const FaceGeometry fg = mt.face(d, i, j, k);
+            if (d == 0) shellBoundaryStencil(b, fg, i, redge);
+            fg.states(b, bulk_right_L, bulk_left_R, limiter, p_plm_cnt);
+            fg.states(m, mag_right_L, mag_left_R, limiter);
+            Vector3 B0{0.0, 0.0, 0.0};
+            if (enable_bg_field) ProblemBackgroundField(fg.x.x, fg.x.y, fg.x.z, time, B0, prob_params);
+            fg.toFace(bulk_right_L.vx, bulk_right_L.vy, bulk_right_L.vz);
+            fg.toFace(bulk_left_R.vx, bulk_left_R.vy, bulk_left_R.vz);
+            fg.toFace(mag_right_L.Bx, mag_right_L.By, mag_right_L.Bz);
+            fg.toFace(mag_left_R.Bx, mag_left_R.By, mag_left_R.Bz);
+            fg.toFace(B0.x, B0.y, B0.z);
+            if (d == 0) shellWallStates(bulk_right_L, bulk_left_R, i, redge);
+            if (d == 0) shellWallStates(mag_right_L, mag_left_R, i, redge);
+            PlasmaFaceResult r = PlasmaRiemann::solve(
+                bulk_right_L, bulk_left_R, bulk_arr(i - di, j - dj, k - dk, BulkComp::gamma), bulk_arr(i, j, k, BulkComp::gamma),
+                mag_right_L, mag_left_R, Direction::X, ch_speed, B0, gamma_e * bulk_arr(i - di, j - dj, k - dk, BulkComp::p_e),
+                gamma_e * bulk_arr(i, j, k, BulkComp::p_e), bulk_arr(i - di, j - dj, k - dk, BulkComp::rho_w),
+                bulk_arr(i, j, k, BulkComp::rho_w), bulk_arr(i - di, j - dj, k - dk, BulkComp::gp_w), bulk_arr(i, j, k, BulkComp::gp_w),
+                cleaning_energy_flux);
+            fg.toCartesian(r.flux_B[BX_INDEX], r.flux_B[BY_INDEX], r.flux_B[BZ_INDEX]);
+            fg.toCartesian(r.maxwell[0], r.maxwell[1], r.maxwell[2]);
+            for (int c = 0; c < NUM_MAG_VARS; ++c) flux_arr(i, j, k, lay.mag() + c) = r.flux_B[c] * fg.area;
+            for (int c = 0; c < 3; ++c) flux_arr(i, j, k, lay.maxwell() + c) = r.maxwell[c] * fg.area;
+            flux_arr(i, j, k, lay.poynting()) = r.poynting * fg.area;
+            aux_arr(i, j, k, 0) = r.cf_L;
+            aux_arr(i, j, k, 1) = r.cf_R;
+            return;
+          }
           const int fidx = (d == 0) ? i : ((d == 1) ? j : k);
           boundaryAwareFaceStates(b, fidx, bdom_lo[d], bdom_hi[d], bslope[2 * d], bslope[2 * d + 1], d, bulk_right_L, bulk_left_R,
                                   limiter, p_plm_cnt);
@@ -367,6 +403,7 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
         const int base = lay.species(s);
         auto gas_arr = psplit ? gas_a2.const_array(mfi) : amrex::Array4<const Real>{};
         const int ips = psplit ? lay.pstress(s) : 0;
+        auto rg_arr = balanced ? radial_g.const_array(mfi) : amrex::Array4<const Real>{};
         amrex::ParallelFor(fbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
           const int di = (d == 0), dj = (d == 1), dk = (d == 2);
           IdealGasEOS sp_eos(gamma_s);
@@ -377,24 +414,53 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
             getPrimAndMag(cons_arr, mag_arr, sp_eos, ci, cj, ck, p[q], m[q], dsel);
           }
           SpeciesPrimitiveState face_right_L, face_left_R;
-          const int fidx = (d == 0) ? i : ((d == 1) ? j : k);
-          boundaryAwareFaceStates(p, fidx, bdom_lo[d], bdom_hi[d], bslope[2 * d], bslope[2 * d + 1], d, face_right_L, face_left_R,
-                                  limiter, p_plm_cnt);
+          const FaceGeometry fg = shell ? mt.face(d, i, j, k) : FaceGeometry{};
+          if (shell) {
+            if (d == 0) shellBoundaryStencil(p, fg, i, redge);
+            fg.states(p, face_right_L, face_left_R, limiter, p_plm_cnt);
+            if (balanced && d == 0) {
+              const Real rad[4] = {fg.r[0] - fg.hm[0], fg.r[0], fg.r[1], fg.r[1] + fg.hp[1]};
+              const Real gr[2] = {rg_arr(i - 1, j, k, s), rg_arr(i, j, k, s)};
+              fg.wellBalanced(p, rad, gr, face_right_L, face_left_R, limiter);
+            }
+            fg.toFace(face_right_L.vx, face_right_L.vy, face_right_L.vz);
+            fg.toFace(face_left_R.vx, face_left_R.vy, face_left_R.vz);
+            if (d == 0) shellWallStates(face_right_L, face_left_R, i, redge);
+          } else {
+            const int fidx = (d == 0) ? i : ((d == 1) ? j : k);
+            boundaryAwareFaceStates(p, fidx, bdom_lo[d], bdom_hi[d], bslope[2 * d], bslope[2 * d + 1], d, face_right_L, face_left_R,
+                                    limiter, p_plm_cnt);
+          }
           Real gas_cL = 0.0, gas_cR = 0.0;
           if (psplit) {
             gas_cL = std::sqrt(amrex::max(gas_arr(i - di, j - dj, k - dk), Real(0.0)));
             gas_cR = std::sqrt(amrex::max(gas_arr(i, j, k), Real(0.0)));
           }
           SpeciesFlux sf = PlasmaRiemann::speciesFlux(
-              gamma_s, charged_s, face_right_L, face_left_R, dir, aux_arr(i, j, k, 0),
+              gamma_s, charged_s, face_right_L, face_left_R, shell ? Direction::X : dir, aux_arr(i, j, k, 0),
               aux_arr(i, j, k, 1), gas_cL, gas_cR);
           if (psplit) {
             // the pressure leaves the momentum flux of the species and becomes its pressure stress (assembleRHS gives the sum of
             // the stresses to all species by mass; the stiff step adds the remainder)
-            if (d == 0) sf.mom_x_flux -= sf.face_pressure;
+            if (shell || d == 0) sf.mom_x_flux -= sf.face_pressure;
             else if (d == 1) sf.mom_y_flux -= sf.face_pressure;
             else sf.mom_z_flux -= sf.face_pressure;
             for (int c = 0; c < 3; ++c) flux_arr(i, j, k, ips + c) = (c == d) ? sf.face_pressure : Real(0.0);
+            if (shell) {
+              const Real pA = sf.face_pressure * fg.area;
+              flux_arr(i, j, k, ips) = pA * fg.n.x;
+              flux_arr(i, j, k, ips + 1) = pA * fg.n.y;
+              flux_arr(i, j, k, ips + 2) = pA * fg.n.z;
+            }
+          }
+          if (shell) {
+            fg.toCartesian(sf.mom_x_flux, sf.mom_y_flux, sf.mom_z_flux);
+            sf.mass_flux *= fg.area;
+            sf.mom_x_flux *= fg.area;
+            sf.mom_y_flux *= fg.area;
+            sf.mom_z_flux *= fg.area;
+            sf.energy_flux *= fg.area;
+            sf.mass_diss *= fg.area;
           }
           if (face_rho) {
             tr_arr(i, j, k, 2 * s) = amrex::max(face_right_L.rho, Real(0.0));
@@ -409,19 +475,25 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
             // internal energy: flux e u with the face velocity of the mass flux of the species (upwind density) and the PLM-limited
             // e on both sides of the face, upwind by that velocity; the work -p div u is added in assembleRHS from the face velocities
             const Real rho_up = (sf.mass_flux >= 0.0) ? face_right_L.rho : face_left_R.rho;
-            const Real vnL = (d == 0) ? face_right_L.vx : ((d == 1) ? face_right_L.vy : face_right_L.vz);
-            const Real vnR = (d == 0) ? face_left_R.vx : ((d == 1) ? face_left_R.vy : face_left_R.vz);
+            const Real vnL = (shell || d == 0) ? face_right_L.vx * fg.area : ((d == 1) ? face_right_L.vy : face_right_L.vz);
+            const Real vnR = (shell || d == 0) ? face_left_R.vx * fg.area : ((d == 1) ? face_left_R.vy : face_left_R.vz);
             const Real uf = (rho_up > 0.0) ? sf.mass_flux / rho_up : Real(0.5) * (vnL + vnR);
             Real ec[4];
             for (int q = 0; q < 4; ++q) ec[q] = cons_arr(i + (q - 2) * di, j + (q - 2) * dj, k + (q - 2) * dk, DUAL_INDEX);
-            const Real eL = ec[1] + 0.5 * SlopeLimiter::limit(ec[1] - ec[0], ec[2] - ec[1], limiter);
-            const Real eR = ec[2] - 0.5 * SlopeLimiter::limit(ec[2] - ec[1], ec[3] - ec[2], limiter);
+            const Real eL = shell ? fg.value(0, ec[0], ec[1], ec[2], limiter)
+                                  : ec[1] + 0.5 * SlopeLimiter::limit(ec[1] - ec[0], ec[2] - ec[1], limiter);
+            const Real eR = shell ? fg.value(1, ec[1], ec[2], ec[3], limiter)
+                                  : ec[2] - 0.5 * SlopeLimiter::limit(ec[2] - ec[1], ec[3] - ec[2], limiter);
             const Real e_up = amrex::max((uf >= 0.0) ? eL : eR, Real(0.0));
             flux_arr(i, j, k, base + DUAL_INDEX) = e_up * uf;
             flux_arr(i, j, k, lay.uface(s)) = uf;
           }
           if (cdiss) {
-            const SpeciesPrimitiveState &qL = face_right_L, &qR = face_left_R;
+            SpeciesPrimitiveState qL = face_right_L, qR = face_left_R;
+            if (shell) {
+              fg.toCartesian(qL.vx, qL.vy, qL.vz);
+              fg.toCartesian(qR.vx, qR.vy, qR.vz);
+            }
             const Real rL = amrex::max(qL.rho, Real(0.0)), rR = amrex::max(qR.rho, Real(0.0));
             const Real inv = (rL + rR > 0.0) ? 1.0 / (rL + rR) : Real(0.0);
             const Real gm1 = gamma_s - 1.0;
@@ -518,8 +590,9 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
           Real div = 0.0, out = 0.0;
           for (int d = 0; d < AMREX_SPACEDIM; ++d) {
             const int di = (d == 0), dj = (d == 1), dk = (d == 2);
-            div += (F[d](i + di, j + dj, k + dk, cF) - F[d](i, j, k, cF)) / dx[d];
-            out += (amrex::max(I[d](i + di, j + dj, k + dk, cI), Real(0.0)) - amrex::min(I[d](i, j, k, cI), Real(0.0))) / dx[d];
+            const Real h = shell ? Real(1.0) / mt.invVolume(i, j, k) : dx[d];   // shell: the fluxes contain the face area
+            div += (F[d](i + di, j + dj, k + dk, cF) - F[d](i, j, k, cF)) / h;
+            out += (amrex::max(I[d](i + di, j + dj, k + dk, cI), Real(0.0)) - amrex::min(I[d](i, j, k, cI), Real(0.0))) / h;
           }
           const Real rho_B = cp[s](i, j, k, D_INDEX) - dt_l * div;
           const Real Q = dt_l * out;
@@ -528,6 +601,7 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
       });
     }
     cd_ratio.FillBoundary(geom[lev].periodicity());
+    fillShellPanels(cd_ratio, 0, num_sp, std::vector<int>(num_sp, 1));
   }
 
   // ---- Pass 2: limited Phase B2, Phases B2b, B3, C ----
@@ -690,29 +764,42 @@ void AmrMultifluidSolver::computeFaceFluxes(int lev, Real time, FaceFluxData &ff
             if (sp_qm[s] > 0.0) F_ne += sp_qm[s] * flux_arr(i, j, k, lay.species(s) + D_INDEX);
           }
           // PLM-limited adiabat K_e and temperature T_e on both sides of the face (stencil i-2 .. i+1), upwind by F_ne
+          const FaceGeometry fg = shell ? mt.face(d, i, j, k) : FaceGeometry{};
           Real Kc[4], Tc[4];
           for (int q = 0; q < 4; ++q) {
             const int ci = i + (q - 2) * di, cj = j + (q - 2) * dj, ck = k + (q - 2) * dk;
             Kc[q] = bulk_arr(ci, cj, ck, BulkComp::K_e);
             Tc[q] = bulk_arr(ci, cj, ck, BulkComp::T_e);
           }
-          const Real K_L = Kc[1] + 0.5 * SlopeLimiter::limit(Kc[1] - Kc[0], Kc[2] - Kc[1], limiter);
-          const Real K_R = Kc[2] - 0.5 * SlopeLimiter::limit(Kc[2] - Kc[1], Kc[3] - Kc[2], limiter);
-          const Real T_L = Tc[1] + 0.5 * SlopeLimiter::limit(Tc[1] - Tc[0], Tc[2] - Tc[1], limiter);
-          const Real T_R = Tc[2] - 0.5 * SlopeLimiter::limit(Tc[2] - Tc[1], Tc[3] - Tc[2], limiter);
+          const Real K_L = shell ? fg.value(0, Kc[0], Kc[1], Kc[2], limiter)
+                                 : Kc[1] + 0.5 * SlopeLimiter::limit(Kc[1] - Kc[0], Kc[2] - Kc[1], limiter);
+          const Real K_R = shell ? fg.value(1, Kc[1], Kc[2], Kc[3], limiter)
+                                 : Kc[2] - 0.5 * SlopeLimiter::limit(Kc[2] - Kc[1], Kc[3] - Kc[2], limiter);
+          const Real T_L = shell ? fg.value(0, Tc[0], Tc[1], Tc[2], limiter)
+                                 : Tc[1] + 0.5 * SlopeLimiter::limit(Tc[1] - Tc[0], Tc[2] - Tc[1], limiter);
+          const Real T_R = shell ? fg.value(1, Tc[1], Tc[2], Tc[3], limiter)
+                                 : Tc[2] - 0.5 * SlopeLimiter::limit(Tc[2] - Tc[1], Tc[3] - Tc[2], limiter);
           const Real K_up = (F_ne >= 0.0) ? K_L : K_R;
           const Real T_up = (F_ne >= 0.0) ? T_L : T_R;
           flux_arr(i, j, k, e_comp) = K_up * F_ne;          // entropy flux
           flux_arr(i, j, k, h_comp) = enth * T_up * F_ne;   // enthalpy flux (e_e + p_e) u_e
           // Ambipolar force: p_e,f = mean of the two adjacent cells on the diagonal of a momentum flux (at a physical boundary the
           // ghost cell holds the boundary condition)
-          flux_arr(i, j, k, m_comp) += 0.5 * (bulk_arr(i - di, j - dj, k - dk, BulkComp::p_e) + bulk_arr(i, j, k, BulkComp::p_e));
+          const Real pe_f = 0.5 * (bulk_arr(i - di, j - dj, k - dk, BulkComp::p_e) + bulk_arr(i, j, k, BulkComp::p_e));
+          if (shell) {
+            flux_arr(i, j, k, m_comp - d) += pe_f * fg.area * fg.n.x;
+            flux_arr(i, j, k, m_comp - d + 1) += pe_f * fg.area * fg.n.y;
+            flux_arr(i, j, k, m_comp - d + 2) += pe_f * fg.area * fg.n.z;
+          } else {
+            flux_arr(i, j, k, m_comp) += pe_f;
+          }
         });
       }
     }
   }
 
   amrex::Gpu::streamSynchronize();
+  matchShellFluxes(ff);   // shell: one flux through every face on the seam of two panels
 
   if (m_warnings) {
     int total_plm_fallback = 0;
@@ -773,6 +860,8 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
                                       amrex::MultiFab *shock_flag) {
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
+  const bool shell = mt.on;
   const int num_sp = m_state.registry().numSpecies();
   const FluxLayout lay = fluxLayout();
   const auto &mag_mf = m_state.magneticField(lev);
@@ -805,7 +894,7 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
       const int base = lay.species(s);
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         for (int c = 0; c < NUM_FLUID_VARS; ++c) {
-          rhs_arr(i, j, k, c) = -fluxDivergence(F, base + c, i, j, k, dx);
+          rhs_arr(i, j, k, c) = -fluxDivergence(F, base + c, i, j, k, mt);
         }
       });
       if (m_dual_energy) {
@@ -822,7 +911,7 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
           const Real ke = 0.5 * (cons_a(i, j, k, MX_INDEX) * cons_a(i, j, k, MX_INDEX) + cons_a(i, j, k, MY_INDEX) * cons_a(i, j, k, MY_INDEX) +
                                  cons_a(i, j, k, MZ_INDEX) * cons_a(i, j, k, MZ_INDEX)) / r;
           const Real p = amrex::max(gm1 * thermalEnergy(cons_a(i, j, k, ENG_INDEX), ke, cons_a(i, j, k, DUAL_INDEX), dsel_w), Real(0.0));
-          rhs_arr(i, j, k, DUAL_INDEX) -= p * fluxDivergence(F, iuf, i, j, k, dx);
+          rhs_arr(i, j, k, DUAL_INDEX) -= p * fluxDivergence(F, iuf, i, j, k, mt);
         });
       }
     }
@@ -830,7 +919,7 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
     auto rhs_mag_arr = rhs_mag.array(mfi);
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
       for (int c = 0; c < NUM_MAG_VARS; ++c) {
-        rhs_mag_arr(i, j, k, c) = -fluxDivergence(F, lay.mag() + c, i, j, k, dx);
+        rhs_mag_arr(i, j, k, c) = -fluxDivergence(F, lay.mag() + c, i, j, k, mt);
       }
     });
 
@@ -839,7 +928,7 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
       auto rhs_ee_arr = rhs_ee->array(mfi);
       const int e_comp = lay.electron();
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        rhs_ee_arr(i, j, k, 0) = -fluxDivergence(F, e_comp, i, j, k, dx);
+        rhs_ee_arr(i, j, k, 0) = -fluxDivergence(F, e_comp, i, j, k, mt);
       });
     }
 
@@ -849,15 +938,28 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
       const bool glm_in_field = m_glm_energy_in_field;
       auto mag_cur = mag_mf.const_array(mfi);
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        Real r = -fluxDivergence(F, lay.poynting(), i, j, k, dx);
+        Real r = -fluxDivergence(F, lay.poynting(), i, j, k, mt);
         for (int s = 0; s < num_sp; ++s) {
-          r -= fluxDivergence(F, lay.species(s) + ENG_INDEX, i, j, k, dx);
+          r -= fluxDivergence(F, lay.species(s) + ENG_INDEX, i, j, k, mt);
         }
-        if (electrons) r -= fluxDivergence(F, lay.enthalpy(), i, j, k, dx); // electron enthalpy flux (e_e + p_e) u_e
+        if (electrons) r -= fluxDivergence(F, lay.enthalpy(), i, j, k, mt); // electron enthalpy flux (e_e + p_e) u_e
         if (glm_in_field) {
           // tulip.glm_energy = field: the face flux of B1_d along d is psi alone (the induction flux u_d B_d - B_d u_d vanishes),
           // so B1_d (-d_d psi_face) is the change of B1^2/2 by the cleaning; in the target it is not returned as heat
-          for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+          if (shell) {
+            // psi A of every face from the normal component of the stored flux of B1 (flux of B1_n along n: psi)
+            for (int d = 0; d < 3; ++d) {
+              for (int side = 0; side < 2; ++side) {
+                const int fi = i + (d == 0) * side, fj = j + (d == 1) * side, fk = k + (d == 2) * side;
+                const FaceGeometry fg = mt.face(d, fi, fj, fk);
+                const Real psiA = F[d](fi, fj, fk, lay.mag()) * fg.n.x + F[d](fi, fj, fk, lay.mag() + 1) * fg.n.y +
+                                  F[d](fi, fj, fk, lay.mag() + 2) * fg.n.z;
+                const Real Bn = mag_cur(i, j, k, BX_INDEX) * fg.n.x + mag_cur(i, j, k, BY_INDEX) * fg.n.y + mag_cur(i, j, k, BZ_INDEX) * fg.n.z;
+                r -= (side ? 1.0 : -1.0) * psiA * Bn * mt.invVolume(i, j, k);
+              }
+            }
+          }
+          for (int d = 0; d < (shell ? 0 : AMREX_SPACEDIM); ++d) {
             const int di = (d == 0), dj = (d == 1), dk = (d == 2);
             r -= mag_cur(i, j, k, BX_INDEX + d) *
                  (F[d](i + di, j + dj, k + dk, lay.mag() + d) - F[d](i, j, k, lay.mag() + d)) / dx[d];
@@ -876,7 +978,7 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
         (lev < static_cast<int>(m_cell_flags.size()) && m_cell_flags[lev].nComp() > 0 &&
          m_cell_flags[lev].boxArray() == mag_mf.boxArray() &&
          m_cell_flags[lev].DistributionMap() == mag_mf.DistributionMap());
-    const bool check_obs = m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+    const bool check_obs = hasExcludedCells();
     for (amrex::MFIter mfi(mag_mf); mfi.isValid(); ++mfi) {
       const auto &box = mfi.validbox();
       const auto lo = box.smallEnd();
@@ -913,14 +1015,13 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
       for (int k = k_lo; k <= k_hi; ++k) {
         for (int j = (AMREX_SPACEDIM >= 2 ? lo[AMREX_SPACEDIM >= 2 ? 1 : 0] : 0); j <= (AMREX_SPACEDIM >= 2 ? hi[AMREX_SPACEDIM >= 2 ? 1 : 0] : 0); ++j) {
           for (int i = lo[0]; i <= hi[0]; ++i) {
-            Real x = prob_lo[0] + (i + 0.5) * dx[0];
-            Real y = cellCoord(prob_lo, dx, 1, j);
-            Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+            Real x, y, z;
+            mt.center(i, j, k, x, y, z);
 
             if (has_flags && (flag_arr(i, j, k) & CellFlags::InternalBoundary)) continue;
             if (check_obs) {
               ObstacleState obs_chk;
-              if (ProblemObstacle(x, y, z, time, 0, obs_chk, prob_params)) continue;
+              if (excludedCell(mt, x, y, z, time, 0, obs_chk, prob_params)) continue;
             }
 
             MagneticState mag_st = loadMagneticState(mag_arr, i, j, k);
@@ -1029,6 +1130,47 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
     }
   }
 
+  // ---- 2b. Spherical shell: well-balanced radial force (CellMetric.H) ----
+  // The faces hold the hydrostatic pressure profile of the cell; the radial force that balances exactly its flux divergence,
+  // f = ((p_b - p) b^2 - (p_a - p) a^2) 3 / (b^3 - a^3) (a, b: radii of the two radial faces), takes the place of rho g_r. The difference
+  // delta_s goes to the momentum and its work to the energies; under the pressure split it is a part of the pressure force A_s (3b).
+  amrex::MultiFab delta_g;
+  if (shell && m_shell_well_balanced) {
+    computeRadialAcceleration(lev, time, delta_g);
+    const bool psplit = m_pressure_split;
+    const Real dsel_g = dualSelect();
+    for (amrex::MFIter mfi(mag_mf); mfi.isValid(); ++mfi) {
+      auto dg = delta_g.array(mfi);
+      auto etot_arr = rhs_etot ? rhs_etot->array(mfi) : amrex::Array4<Real>{};
+      const bool has_etot = (rhs_etot != nullptr);
+      for (int s = 0; s < num_sp; ++s) {
+        auto c = m_state.speciesConserved(lev, s).const_array(mfi);
+        auto rh = rhs_species[s].array(mfi);
+        const Real gam = m_state.registry().getSpecies(s).eos->gamma();
+        amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+          const Real gr = dg(i, j, k, s);
+          dg(i, j, k, s) = 0.0;
+          const SpeciesConservedState u = consAt(c, i, j, k, dsel_g);
+          if (!(gr < 0.0) || !(u.rho > 0.0)) return;
+          const SpeciesPrimitiveState q = MultifluidState::conservedToPrimitive(u, IdealGasEOS(gam));
+          if (!(q.pressure > 0.0)) return;
+          const Real f = mt.balancedForce(i, gr, q.rho, q.pressure) - q.rho * gr;
+          dg(i, j, k, s) = f;
+          const Vector3 er = mt.radial(i, j, k);
+          const Real w = f * (q.vx * er.x + q.vy * er.y + q.vz * er.z);
+          if (!psplit) {
+            rh(i, j, k, MX_INDEX) += f * er.x;
+            rh(i, j, k, MY_INDEX) += f * er.y;
+            rh(i, j, k, MZ_INDEX) += f * er.z;
+          }
+          rh(i, j, k, ENG_INDEX) += w;
+          if (has_etot) etot_arr(i, j, k) += w;
+        });
+      }
+    }
+  }
+  const bool balanced = delta_g.ok();
+
   // ---- 3. Split formulation: Lorentz force and ambipolar force of every ion species ----
   // F_s = f_s (J x B - grad p_e) = f_s (-div M_plasma), with f_s = Z_s n_s / n_e = (q/m)_s rho_s / sum_j (q/m)_j rho_j.
   // M_plasma is the Maxwell stress plus, with evolved electrons, the electron pressure p_e on its diagonal (the face flux
@@ -1087,11 +1229,11 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
         }
         if (!(qtot > 0.0)) return;
         Real FL[3];
-        for (int c = 0; c < 3; ++c) FL[c] = -fluxDivergence(F, lay.maxwell() + c, i, j, k, dx);
+        for (int c = 0; c < 3; ++c) FL[c] = -fluxDivergence(F, lay.maxwell() + c, i, j, k, mt);
         // FL: Lorentz force (with p_e on the diagonal of the stress if there is no split); FA: ambipolar force of the split
         Real FA[3] = {0.0, 0.0, 0.0};
         if (split) {
-          for (int c = 0; c < 3; ++c) FA[c] = -fluxDivergence(F, lay.pe() + c, i, j, k, dx);
+          for (int c = 0; c < 3; ++c) FA[c] = -fluxDivergence(F, lay.pe() + c, i, j, k, mt);
         }
         // force of the split, given by mass here; its remainder (f_s - w_s) FS is added by the stiff step
         Real FS[3] = {FA[0], FA[1], FA[2]};
@@ -1161,12 +1303,19 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
       auto wwork = m_ambipolar_work[lev].array(mfi);
       auto etot_arr = rhs_etot ? rhs_etot->array(mfi) : amrex::Array4<Real>{};
       const bool has_etot = (rhs_etot != nullptr);
+      auto dg = balanced ? delta_g.const_array(mfi) : amrex::Array4<const Real>{};
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+        Real er[3] = {0.0, 0.0, 0.0};   // radial unit vector (well-balanced force of the shell)
+        if (balanced) {
+          const Vector3 e = mt.radial(i, j, k);
+          er[0] = e.x; er[1] = e.y; er[2] = e.z;
+        }
         Real rho_all = 0.0;
         Real At[3] = {0.0, 0.0, 0.0};
         for (int s = 0; s < num_sp; ++s) {
           rho_all += amrex::max(cons_ptrs[s](i, j, k, D_INDEX), Real(0.0));
-          for (int c = 0; c < 3; ++c) At[c] -= fluxDivergence(F, lay.pstress(s) + c, i, j, k, dx);
+          for (int c = 0; c < 3; ++c) At[c] -= fluxDivergence(F, lay.pstress(s) + c, i, j, k, mt);
+          if (balanced) for (int c = 0; c < 3; ++c) At[c] += dg(i, j, k, s) * er[c];
         }
         if (!(rho_all > 0.0)) return;
         Real dwork = 0.0;
@@ -1179,7 +1328,8 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
                              cons_ptrs[s](i, j, k, MZ_INDEX) * inv_rho};
           Real wrem = 0.0;   // u_s . (A_s - w_s A): the work of the remainder
           for (int c = 0; c < 3; ++c) {
-            const Real As = -fluxDivergence(F, lay.pstress(s) + c, i, j, k, dx);
+            Real As = -fluxDivergence(F, lay.pstress(s) + c, i, j, k, mt);
+            if (balanced) As += dg(i, j, k, s) * er[c];
             rhs_ptrs[s](i, j, k, MX_INDEX + c) += ws * At[c];
             wrem += u[c] * (As - ws * At[c]);
           }
@@ -1212,13 +1362,25 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
 #endif
 #if (AMREX_SPACEDIM == 3)
           jump = amrex::max(jump, Real(0.5) * (bulk(i, j, k - 1, 3) - bulk(i, j, k + 1, 3)));
+          if (shell) {
+            // along the line between the two neighbours of each index direction
+            Vector3 X[3];
+            mt.centralBasis(i, j, k, X);
+            jump = 0.0;
+            for (int a = 0; a < 3; ++a) {
+              const int di = (a == 0), dj = (a == 1), dk = (a == 2);
+              const Real du[3] = {bulk(i - di, j - dj, k - dk, 1) - bulk(i + di, j + dj, k + dk, 1),
+                                  bulk(i - di, j - dj, k - dk, 2) - bulk(i + di, j + dj, k + dk, 2),
+                                  bulk(i - di, j - dj, k - dk, 3) - bulk(i + di, j + dj, k + dk, 3)};
+              jump = amrex::max(jump, Real(0.5) * (du[0] * X[a].x + du[1] * X[a].y + du[2] * X[a].z) / X[a].norm());
+            }
+          }
 #endif
           Real Bx = mag_arr(i, j, k, BX_INDEX), By = mag_arr(i, j, k, BY_INDEX),
                Bz = mag_arr(i, j, k, BZ_INDEX);
           if (enable_bg_field) {
-            const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-            const Real y = cellCoord(prob_lo, dx, 1, j);
-            const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+            Real x, y, z;
+            mt.center(i, j, k, x, y, z);
             Vector3 B0{0.0, 0.0, 0.0};
             ProblemBackgroundField(x, y, z, time, B0, prob_params);
             Bx += B0.x; By += B0.y; Bz += B0.z;
@@ -1335,6 +1497,8 @@ void AmrMultifluidSolver::computeRHSHierarchy(
   }
   refluxFaceFluxes(ffs);
   for (int lev = 0; lev <= finest_level; ++lev) {
+    // both stages of the SSP-RK2 step weigh dt / 2, as in hydroStepLevel
+    if (m_is_shell || m_coupling.r_interface > 0.0) accumulateInterfaceFlux(lev, 0.5 * dt, ffs[lev]);
     assembleRHS(lev, time, dt, ffs[lev], rhs_species[lev], rhs_mag[lev],
                 rhs_ee ? &(*rhs_ee)[lev] : nullptr, rhs_etot ? &(*rhs_etot)[lev] : nullptr,
                 shock_flag ? &(*shock_flag)[lev] : nullptr);

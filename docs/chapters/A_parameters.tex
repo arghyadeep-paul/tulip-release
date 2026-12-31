@@ -134,6 +134,27 @@ The keys are given with their full names. In a deck they are usually written wit
 \end{params}
 
 \Needspace{15\baselineskip}
+\section{Spherical shell}
+\paramtable{Deck section \code{[shell]}; 3D only. Chapter~\ref{ch:shell} describes the shell.}
+\begin{params}
+\code{shell.r\_interface} & not set & radius at which the shell and the Cartesian grid are coupled; giving it switches the shell on \\
+\code{shell.r\_min} & required & inner radius of the shell: the surface of the body of \code{ProblemObstacle} \\
+\code{shell.r\_max} & required & outer radius, at least $\sqrt3$ Cartesian cells beyond the interface \\
+\code{shell.nr} & required & radial cells (at least 4) \\
+\code{shell.stretch} & 1 & ratio of the thickness of a radial cell to the one below \\
+\code{shell.n} & 16 & angular cells along each side of the six panels (at least 8) \\
+\code{shell.max\_grid\_a} & 16 & largest angular size of a box; a box spans all radii \\
+\code{shell.cfl} & as \code{tulip.cfl} & Courant number of the shell \\
+\code{shell.inner\_bc} & \code{body} & inner boundary: \code{body} (the state of \code{ProblemObstacle}), \code{body\_flow} (its density and pressure, and the mass flux of the first cell), \code{zero\_gradient}, \code{reflective}, \code{userdef}, \code{diode} or \code{open\_inflow} (Section~\ref{sec:shell_coupling}) \\
+\code{shell.outer\_bc} & \code{external} & outer boundary: \code{external} takes the Cartesian solution; the other types serve tests of the shell alone \\
+\code{shell.well\_balanced} & 1 & 1: hydrostatic reconstruction along the radius (Section~\ref{sec:shell_balance}); 0: the reconstruction of the Cartesian grid \\
+\code{shell.flux\_correction} & 1 & 1: the mass of every species that leaves the shell enters the Cartesian grid exactly (Section~\ref{sec:shell_coupling}) \\
+\code{shell.interface\_level} & \code{amr.max\_level} & refinement level of the Cartesian cells at the interface \\
+\code{shell.monitor\_int} & 0 & coarse steps between two lines with the mass that passed the interface; 0: none \\
+\code{shell.alone} & 0 & 1: only the shell is advanced, without coupling (for tests) \\
+\end{params}
+
+\Needspace{15\baselineskip}
 \section{Absorbing layer}
 \paramtable{Deck section \code{[absorbing]}. Section~\ref{sec:absorbing} describes the layer.}
 \begin{params}

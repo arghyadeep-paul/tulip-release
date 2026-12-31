@@ -331,6 +331,64 @@ fluxDivergence(const FaceFluxArrays &F, int comp, int i, int j, int k,
   return div;
 }
 
+/// The same with the geometry of the level: on the spherical shell the stored fluxes contain the area of their face
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static Real
+fluxDivergence(const FaceFluxArrays &F, int comp, int i, int j, int k, const CellMetric &mt) {
+#if (AMREX_SPACEDIM == 3)
+  if (mt.on) {
+    return ((F[0](i + 1, j, k, comp) - F[0](i, j, k, comp)) + (F[1](i, j + 1, k, comp) - F[1](i, j, k, comp)) +
+            (F[2](i, j, k + 1, comp) - F[2](i, j, k, comp))) * mt.invVolume(i, j, k);
+  }
+#endif
+  return fluxDivergence(F, comp, i, j, k, mt.dx);
+}
+
+/// Boundary slopes (above) at the radial boundaries of the shell, radial faces only: the ghost cell next to a boundary cell is
+/// replaced by the linear extrapolation of the interior; at a reflective wall its radial velocity stays that of the ghost cell
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void
+shellBoundaryStencil(Tulip::SpeciesPrimitiveState p[4], const FaceGeometry &fg, int i, const ShellRadialEdges &e) {
+  auto extrapolate = [&](Tulip::SpeciesPrimitiveState &g, const Tulip::SpeciesPrimitiveState &q0, const Tulip::SpeciesPrimitiveState &qi,
+                         Real w, bool wall) {
+    Tulip::SpeciesPrimitiveState v;
+    v.rho = q0.rho - w * (qi.rho - q0.rho);
+    v.vx = q0.vx - w * (qi.vx - q0.vx);
+    v.vy = q0.vy - w * (qi.vy - q0.vy);
+    v.vz = q0.vz - w * (qi.vz - q0.vz);
+    v.pressure = q0.pressure - w * (qi.pressure - q0.pressure);
+    if (q0.rho > 0.0 && qi.rho > 0.0 && q0.pressure > 0.0 && qi.pressure > 0.0) {
+      // stratified gas: ln(p) and p / rho are extrapolated (rho and p change by a large factor within a scale height); p / rho by a
+      // factor 2 at most
+      const Real t0 = q0.pressure / q0.rho, t = t0 - w * (qi.pressure / qi.rho - t0);
+      v.pressure = q0.pressure * std::exp(-w * std::log(qi.pressure / q0.pressure));
+      v.rho = v.pressure / amrex::max(Real(0.5) * t0, amrex::min(Real(2.0) * t0, t));
+    }
+    if (wall) {
+      const Real d = (g.vx - v.vx) * fg.n.x + (g.vy - v.vy) * fg.n.y + (g.vz - v.vz) * fg.n.z;
+      v.vx += d * fg.n.x; v.vy += d * fg.n.y; v.vz += d * fg.n.z;
+    }
+    g = v;
+  };
+  if (e.slope[0]) {
+    if (i == 0 && e.wall[0]) extrapolate(p[1], p[2], p[3], fg.hm[1] / fg.hp[1], true);
+    if (i == 1) extrapolate(p[0], p[1], p[2], fg.hm[0] / fg.hp[0], e.wall[0]);
+  }
+  if (e.slope[1]) {
+    if (i == e.nr && e.wall[1]) extrapolate(p[2], p[1], p[0], fg.hp[0] / fg.hm[0], true);
+    if (i == e.nr - 1) extrapolate(p[3], p[2], p[1], fg.hp[1] / fg.hm[1], e.wall[1]);
+  }
+}
+/// Reflective radial wall: the state behind the wall is the mirror of the one in front (components in the frame of the face)
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void
+shellWallStates(Tulip::SpeciesPrimitiveState &L, Tulip::SpeciesPrimitiveState &R, int i, const ShellRadialEdges &e) {
+  if (e.wall[0] && i == 0) { L = R; L.vx = -R.vx; }
+  if (e.wall[1] && i == e.nr) { R = L; R.vx = -L.vx; }
+}
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void
+shellWallStates(Tulip::MagneticState &L, Tulip::MagneticState &R, int i, const ShellRadialEdges &e) {
+  if (e.wall[0] && i == 0) { L = R; L.Bx = -R.Bx; }
+  if (e.wall[1] && i == e.nr) { R = L; R.Bx = -L.Bx; }
+}
+
 /// Bulk plasma state of a cell: (rho_b, u_+x, u_+y, u_+z, p_b, gamma_b) with
 /// rho_b = sum_s rho_s, p_b = sum_s p_s over the charged species,
 /// u_+ = sum_s (q/m)_s rho_s u_s / sum_s (q/m)_s rho_s (charge-weighted velocity),

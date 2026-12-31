@@ -23,6 +23,9 @@
 #include "src/Core/ProblemInterface.H"
 #include "src/Numerics/PlasmaRiemann.H"
 #include "src/Numerics/GyroCoupling.H"
+#include "src/Shell/CellMetric.H"
+#include "src/Shell/ShellCoupling.H"
+#include "src/Shell/ShellRays.H"
 
 #include <AMReX_AmrCore.H>
 #include <fstream>
@@ -110,6 +113,50 @@ class AmrMultifluidSolver : public amrex::AmrCore {
 public:
     AmrMultifluidSolver();
     ~AmrMultifluidSolver() override = default;
+
+    // =========================================================================
+    // Spherical shell (src/Numerics/SolverShell.cpp): the solver on the grid of ShellGrid.H, and its coupling to the Cartesian hierarchy
+    // =========================================================================
+#if (AMREX_SPACEDIM == 3)
+    /// The solver of the shell (one level, the index geometry of `grid`); parent: the Cartesian solver of the run
+    AmrMultifluidSolver(std::unique_ptr<Shell::Grid> grid, const amrex::AmrInfo& info, const AmrMultifluidSolver& parent);
+#endif
+    /// Geometry of the cells of level lev for the device kernels
+    CellMetric cellMetric(int lev) const;
+    /// Some cells are not advanced: an immersed body, or the region that belongs to the shell
+    bool hasExcludedCells() const {
+        return m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None) || m_coupling.r_interface > 0.0;
+    }
+    /// Radial boundaries of the shell for the reconstruction
+    ShellRadialEdges shellRadialEdges() const;
+    /// Radial component of the species forces per unit mass (gas at rest), one radial ghost cell
+    void computeRadialAcceleration(int lev, Real time, amrex::MultiFab& g) const;
+    /// Ghost cells of the shell: radial boundary conditions, then the joints of the panels
+    void fillShellGhosts(Real time);
+    /// Ghost cells across the joints of the panels for a cell-centred field (nothing on the Cartesian grid)
+    void fillShellPanels(amrex::MultiFab& mf, int comp, int nc, const std::vector<int>& positive) const;
+    /// One flux through every face on a joint of two panels (nothing on the Cartesian grid)
+    void matchShellFluxes(FaceFluxData& ff) const;
+    /// ambipolarRate on the shell
+    void ambipolarRateShell(Real time, const amrex::MultiFab& acoef, amrex::MultiFab& rate) const;
+
+    /// Reads the keys shell.* and creates the shell solver if shell.nr is given
+    void createShell();
+    /// State of the shell at the start of the run, or from the restart file; exchange of the boundary states
+    void initShell(const std::string& restart_file);
+    /// The shell advances alone (shell.alone)
+    void evolveShellAlone(Real target_time, int max_steps);
+    /// Before a coarse step: boundary state of the shell, mass-flux correction, shell to time + dt, its solution in the covered cells
+    void coupleShell(Real time, Real dt);
+    /// Sub-steps of the shell to t_end; returns their number
+    int advanceShellTo(Real t_end);
+    /// The shell solution in the covered cells of level lev (part of applyInternalBoundary)
+    void applyShellState(int lev, Real time);
+    /// Mass fluxes through the interface: out of the shell (shell solver) / into the Cartesian grid, weight w_dt
+    void accumulateInterfaceFlux(int lev, Real w_dt, const FaceFluxData& ff);
+    void writeShellState(const std::string& dir) const;
+    void readShellState(const std::string& dir);
+    bool isShell() const { return m_is_shell; }
 
     // =========================================================================
     // Core Simulation Orchestration
@@ -242,6 +289,9 @@ public:
         UserDef,      ///< User-defined boundary evaluated via ProblemUserBoundary hook
         Absorbing,    ///< Numerical sponge absorbing layer relaxing toward reference state
         Diode,        ///< Zero-gradient outflow; the normal velocity of a ghost state flowing into the domain is set to zero
+        Body,         ///< Shell only: the state of ProblemObstacle (the immersed body)
+        BodyFlow,     ///< Shell only: density and pressure of ProblemObstacle, the velocity continued from the first cell
+        External,     ///< Shell only: the solution of the Cartesian hierarchy
         OpenInflow    ///< Zero-gradient outflow; a ghost state flowing into the domain is replaced by the ProblemUserBoundary state
     };
 
@@ -550,6 +600,44 @@ private:
     amrex::Vector<std::unique_ptr<amrex::YAFluxRegister>> m_flux_reg; ///< m_flux_reg[lev]: register between lev-1 and lev
     int m_grid_generation{0};             ///< incremented whenever the grids change
     int m_reg_generation{-1};             ///< generation the registers were built for
+
+    // Spherical shell
+    void setup();                         ///< body of the constructors
+    bool m_is_shell{false};               ///< this solver is the shell
+    bool m_shell_well_balanced{true};     ///< shell.well_balanced
+    Real m_interface_radius{0.0};         ///< shell solver: sphere on which the passing mass is counted
+    std::vector<Real> m_shell_passed;     ///< shell solver: mass per species through that sphere since the last reset
+#if (AMREX_SPACEDIM == 3)
+    std::unique_ptr<Shell::Grid> m_shell_grid;       ///< shell solver: its grid
+    amrex::MultiFab m_shell_outer[2];                ///< shell solver: states beyond r_max at the times m_shell_outer_t
+    Real m_shell_outer_t[2]{0.0, 0.0};
+    void setShellOuter(const std::vector<Real>& v, Real t);
+    int shellSampleComps() const { return 5 * m_state.registry().numSpecies() + NUM_MAG_VARS + (m_electrons_evolved ? 1 : 0); }
+    /// Interpolated state (ShellCoupling.H) at x from the local data: of the shell / of the finest level at x
+    void sampleShell(const Vector3& x, Real* out) const;
+    void sampleHierarchy(const Vector3& x, Real* out) const;
+    int shellOwner(const Vector3& x) const;          ///< rank that holds x
+    void refreshCovered(int lev);                    ///< lists of the covered cells of level lev for its present grids
+    void shellToCovered(int which);                  ///< present shell solution to CoveredCells::w[which] of every level
+    void hierarchyToShell(Real time);                ///< present Cartesian solution to the outer ghost cells of the shell
+    void correctInterfaceFlux();
+    Shell::PointExchange m_outer_exchange;
+    // Radiation
+    Shell::Rays m_shell_rays;                        ///< shell solver: rays through the shell
+    Shell::EntranceMap m_shell_light;                ///< shell solver: flux arriving at r_max
+    void setupShellRadiation(Real spacing);          ///< connects the photoionization engines of the two solvers (Cartesian solver)
+    void updateRayDensities(const MultifluidState& state);
+    void shellRadiation(const MultifluidState& state, Real time, amrex::MultiFab& flux, amrex::MultiFab& path); ///< shell solver
+    void hierarchyLight(Real time);                  ///< flux of the Cartesian rays at r_max to the shell
+    void coveredColumns(int lev, int which);         ///< columns of the present shell in the covered cells to CoveredCells::column[which]
+    void coveredTransmission(int lev, Real time, amrex::MultiFab& tr);
+#endif
+    std::unique_ptr<AmrMultifluidSolver> m_shell;    ///< Cartesian solver: the shell (null: none)
+    Shell::Coupling m_coupling;                      ///< Cartesian solver: coupling data (r_interface = 0: none)
+    bool m_shell_alone{false};                       ///< shell.alone
+    int m_shell_monitor{0};                          ///< shell.monitor_int
+    int m_plot_number{-1};                           ///< shell solver: number of the plotfile, given by the Cartesian solver (-1: own)
+    int m_shell_substeps{0};                         ///< sub-steps of the shell in the last coarse step
 
 };
 

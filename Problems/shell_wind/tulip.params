@@ -1,0 +1,59 @@
+# ==============================================================================
+# Magnetised wind of a HYPOTHETICAL planet; the base of the atmosphere on the spherical shell
+#
+#   make -j8 && mpirun -np 8 ./tulip tulip.params
+#
+# Units: base radius, base density and base sound speed are 1; the time unit is the sound crossing time of the radius.
+# Scale height at the base 1 / (gamma gravity) = 0.11. The shell resolves it with 3 cells, the Cartesian cells end at 1/16
+# (4 cells in the scale height at the interface). tulip_cartesian.params: the same planet without the shell (one more level).
+# ==============================================================================
+
+[geometry]
+prob_lo     = -8.0 -8.0 -8.0
+prob_hi     =  8.0  8.0  8.0
+is_periodic = 0 0 0
+
+[mesh]
+n_cell          = 32 32 32        # cells of 1/2
+max_level       = 3               # 1/4 (r < 5), 1/8 (r < 2.5), 1/16 (r < 1.7): the interface of the shell lies on the finest level
+ref_ratio       = 2 2 2
+blocking_factor = 8
+max_grid_size   = 16
+regrid_int      = 0               # the refined regions do not move
+
+[shell]
+r_min       = 1.0                 # base of the atmosphere = surface of the planet (ProblemObstacle)
+r_interface = 1.5                 # below: the shell; above: the Cartesian grid
+r_max       = 1.8125              # outer edge: at least sqrt(3) Cartesian cells beyond the interface
+nr          = 16                  # radial cells, the first one 1/32 ...
+stretch     = 1.0615              # ... every next one larger by this factor
+n           = 24                  # 6 panels of 24 x 24 columns
+max_grid_a  = 12
+
+[time]
+cfl       = 0.3
+stop_time = 10.0
+max_step  = 1000000
+
+[boundary]
+xlo = outflow
+xhi = outflow
+ylo = outflow
+yhi = outflow
+zlo = outflow
+zhi = outflow
+
+[obstacle]
+type = fixed
+
+[io]
+plot_file = plt_shell_wind_
+plot_dt   = 1.0
+
+[problem]
+gravity          = 9.0
+gamma            = 1.02
+dipole           = 1.0            # plasma beta at the equator of the base: 2 / (gamma dipole^2) = 2
+refine_radius_l0 = 5.0
+refine_radius_l1 = 2.5
+refine_radius_l2 = 1.7

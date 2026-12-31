@@ -118,6 +118,18 @@ public:
 
     int lastPassCount() const { return m_last_passes; }
 
+    /// One level that holds only the fluxes entering the cells; they are computed by the caller (spherical shell)
+    amrex::MultiFab& defineFluxOnly(const amrex::BoxArray& ba, const amrex::DistributionMapping& dm, int nbins) {
+        m_nbins = nbins;
+        m_lev.resize(1);
+        if (m_lev[0].ba != ba || m_lev[0].dm != dm || m_lev[0].fin.nComp() != nbins) {
+            m_lev[0].ba = ba;
+            m_lev[0].dm = dm;
+            m_lev[0].fin.define(ba, dm, nbins, 0);
+        }
+        return m_lev[0].fin;
+    }
+
     /**
      * @brief (Re)allocates the level data for the current grids; keeps existing data when the grids are unchanged.
      * @param geom Geometry of every level

@@ -9,9 +9,9 @@ table="$table
 $(for f in xlo xhi ylo yhi zlo zhi; do echo "tulip.bc_$f"; echo "absorbing.$f"; done)"
 read_keys() {
     # <pp-variable>.query("key" / contains("key") / queryarr("key") -> namespace.key
-    for spec in "pp:tulip." "pp_tulip:tulip." "pp_abs:absorbing." "pp_amr:amr." "pp_root:" ; do
+    for spec in "pp:tulip." "pp_tulip:tulip." "pp_abs:absorbing." "pp_amr:amr." "pp_shell:shell." "pp_root:" ; do
         var=${spec%%:*}; ns=${spec#*:}
-        grep -ohE "\b$var\.(query|queryarr|contains|add)\(\"[a-z_0-9]+\"" src/Numerics/AmrMultifluidSolver.cpp src/Numerics/Solver*.cpp main.cpp \
+        grep -ohE "\b$var\.(query|queryarr|contains|add|get)\(\"[a-z_0-9]+\"" src/Numerics/AmrMultifluidSolver.cpp src/Numerics/Solver*.cpp main.cpp \
             | sed -E 's/.*\("//; s/"//' | sed "s/^/$ns/"
     done
 }

@@ -78,8 +78,9 @@ int AmrMultifluidSolver::enforceSpeciesFloors(const std::vector<amrex::MultiFab 
   const bool has_flags =
       (lev < static_cast<int>(m_cell_flags.size()) && m_cell_flags[lev].nComp() > 0 &&
        m_cell_flags[lev].boxArray() == ref.boxArray() && m_cell_flags[lev].DistributionMap() == ref.DistributionMap());
-  const bool check_obs = m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+  const bool check_obs = hasExcludedCells();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const auto dx = geom[lev].CellSizeArray();
   ProblemParams prob = m_prob_params;
   const bool print_cells = m_verbose_floors && !ghosts_only;
@@ -106,14 +107,13 @@ int AmrMultifluidSolver::enforceSpeciesFloors(const std::vector<amrex::MultiFab 
       if (has_flags && flag_arr.contains(i, j, k) && (flag_arr(i, j, k) & CellFlags::InternalBoundary)) return;
       Real u[kMaxSpecies][NUM_FLUID_VARS];
       int active[kMaxSpecies], outcome[kMaxSpecies];
-      const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-      const Real y = (AMREX_SPACEDIM >= 2) ? (cellCoord(prob_lo, dx, 1, j)) : 0.0;
-      const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+      Real x, y, z;
+      mt.center(i, j, k, x, y, z);
       for (int s = 0; s < num_sp; ++s) {
         active[s] = 1;
         if (check_obs) {
           ObstacleState obs;
-          if (ProblemObstacle(x, y, z, time, sp_id[s], obs, prob)) active[s] = 0;
+          if (excludedCell(mt, x, y, z, time, sp_id[s], obs, prob)) active[s] = 0;
         }
         for (int n = 0; n < NUM_FLUID_VARS; ++n) u[s][n] = arr[s](i, j, k, n);
       }
@@ -387,11 +387,12 @@ void AmrMultifluidSolver::applyGyroCoupling(int lev, Real time, Real dt_sub) {
 
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const bool enable_bg_field = m_physics_config.enable_background_field;
   const ProblemParams prob_params = m_prob_params;
   const bool kappa_inf = !(m_ion_inertial_length > 0.0);
   const Real kappa_dt = kappa_inf ? Real(0.0) : dt_sub / m_ion_inertial_length;
-  const bool check_obs = m_physics_config.has_obstacle || (m_internal_bc_type != InternalBoundaryType::None);
+  const bool check_obs = hasExcludedCells();
 
   amrex::GpuArray<Real, kMaxSpecies> sp_qm{};
   amrex::GpuArray<int, kMaxSpecies> sp_charged{};
@@ -416,12 +417,11 @@ void AmrMultifluidSolver::applyGyroCoupling(int lev, Real time, Real dt_sub) {
 
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
       if (has_flags && (flag_arr(i, j, k) & CellFlags::InternalBoundary)) return;
-      const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-      const Real y = cellCoord(prob_lo, dx, 1, j);
-      const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+      Real x, y, z;
+      mt.center(i, j, k, x, y, z);
       if (check_obs) {
         ObstacleState obs;
-        if (ProblemObstacle(x, y, z, time, 0, obs, prob_params)) return;
+        if (excludedCell(mt, x, y, z, time, 0, obs, prob_params)) return;
       }
 
       Real B[3] = {mag_arr(i, j, k, BX_INDEX), mag_arr(i, j, k, BY_INDEX), mag_arr(i, j, k, BZ_INDEX)};

@@ -142,6 +142,7 @@ void AmrMultifluidSolver::MakeNewLevelFromScratch(
   // Grid geometric metrics
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const auto prob_hi = geom[lev].ProbHiArray();
 
   Real Lx = prob_hi[0] - prob_lo[0];
@@ -166,9 +167,8 @@ void AmrMultifluidSolver::MakeNewLevelFromScratch(
 
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         // Physical coordinates at cell centroid
-        Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        Real y = cellCoord(prob_lo, dx, 1, j);
-        Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
 
         SpeciesPrimitiveState prim;
         MagneticState mag;
@@ -222,9 +222,8 @@ void AmrMultifluidSolver::MakeNewLevelFromScratch(
       }
 
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        Real y = cellCoord(prob_lo, dx, 1, j);
-        Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
         Real n_e = 0.0;
         const Real T_ion = chargedTemperatureAt(cons_ptrs, mag_arr, num_sp, gamma_arr, qm_arr, mass_arr, i, j, k, n_e);
         const Real T_e = ProblemInitElectronTemperature(x, y, z, T_ion, prob);
@@ -498,6 +497,7 @@ void AmrMultifluidSolver::prepareAmbipolarStiff(int lev, Real time, Real dt_half
   const bool enable_bg_field = m_physics_config.enable_background_field;
   const ProblemParams prob_params = m_prob_params;
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const int num_sp = m_state.registry().numSpecies();
   amrex::GpuArray<Real, kMaxSpecies> qm{}, gam{};
   for (int s = 0; s < num_sp; ++s) {
@@ -506,6 +506,7 @@ void AmrMultifluidSolver::prepareAmbipolarStiff(int lev, Real time, Real dt_half
     gam[s] = sp.eos ? sp.eos->gamma() : Real(5.0 / 3.0);
   }
   const Real gamma_e = m_gamma_e;
+  const bool shell = mt.on;
   const Real trace_frac = m_pressure_split_trace;
   const Real cell_trace = m_cell_trace;            // tulip.cell_trace (traces of the cell follow the gas)   // tulip.pressure_split_trace (the pressure force of trace species below)
   const Real inv_dt = (dt_half > 0.0) ? 1.0 / dt_half : Real(0.0);
@@ -526,6 +527,7 @@ void AmrMultifluidSolver::prepareAmbipolarStiff(int lev, Real time, Real dt_half
       // the sources are virtual host objects (as in assembleRHS): host loop
       amrex::Gpu::streamSynchronize();
       const auto plo = geom[lev].ProbLoArray();
+      const CellMetric mt = cellMetric(lev);
       const auto mag_h = m_state.magneticField(lev).const_array(mfi);
       const bool ee_on = m_electrons_evolved;
       const auto ee_h = ee_on ? m_state.electronEntropy(lev).const_array(mfi) : amrex::Array4<const Real>{};
@@ -539,9 +541,8 @@ void AmrMultifluidSolver::prepareAmbipolarStiff(int lev, Real time, Real dt_half
       for (int k = k_lo; k <= k_hi; ++k) {
         for (int j = (AMREX_SPACEDIM >= 2 ? lo[AMREX_SPACEDIM >= 2 ? 1 : 0] : 0); j <= (AMREX_SPACEDIM >= 2 ? hi[AMREX_SPACEDIM >= 2 ? 1 : 0] : 0); ++j) {
           for (int i = lo[0]; i <= hi[0]; ++i) {
-            const Real x = plo[0] + (i + 0.5) * dx[0];
-            const Real y = cellCoord(plo, dx, 1, j);
-            const Real z = (AMREX_SPACEDIM == 3) ? (plo[2] + (k + 0.5) * dx[2]) : 0.0;
+            Real x, y, z;
+            mt.center(i, j, k, x, y, z);
             for (int s = 0; s < num_sp; ++s) {
               SpeciesConservedState u = consAt(cons[s], i, j, k, dsel);
               const SpeciesPrimitiveState pr = MultifluidState::conservedToPrimitive(u, IdealGasEOS(gam[s]));
@@ -572,7 +573,13 @@ void AmrMultifluidSolver::prepareAmbipolarStiff(int lev, Real time, Real dt_half
         return electronPressureFromEntropy(ee(a, b, c, 0), n_e, gamma_e);
       };
       Real F[3] = {0.0, 0.0, 0.0};
-      if (with_pe) {
+      Vector3 Xb[3];   // shell: half differences of the positions of the neighbours, for the gradients
+      if (shell) mt.centralBasis(i, j, k, Xb);
+      if (with_pe && shell) {
+        const Real D[3] = {Real(-0.5) * (pe(i + 1, j, k) - pe(i - 1, j, k)), Real(-0.5) * (pe(i, j + 1, k) - pe(i, j - 1, k)),
+                           Real(-0.5) * (pe(i, j, k + 1) - pe(i, j, k - 1))};
+        CellMetric::gradient(Xb, D, F);
+      } else if (with_pe) {
         F[0] = -0.5 * (pe(i + 1, j, k) - pe(i - 1, j, k)) / dx[0];
 #if (AMREX_SPACEDIM >= 2)
         F[1] = -0.5 * (pe(i, j + 1, k) - pe(i, j - 1, k)) / dx[1];
@@ -588,12 +595,25 @@ void AmrMultifluidSolver::prepareAmbipolarStiff(int lev, Real time, Real dt_half
           const int di = (a == 0), dj = (a == 1), dk = (a == 2);
           return 0.5 * (mg(i + di, j + dj, k + dk, BX_INDEX + c) - mg(i - di, j - dj, k - dk, BX_INDEX + c)) / dx[a];
         };
-        const Real J[3] = {d(1, 2) - d(2, 1), d(2, 0) - d(0, 2), d(0, 1) - d(1, 0)};
+        Real J[3];
+        if (shell) {
+          Real G[3][3];   // G[c][a] = d_a B1_c
+          for (int c = 0; c < 3; ++c) {
+            Real D[3];
+            for (int a = 0; a < 3; ++a) {
+              const int di = (a == 0), dj = (a == 1), dk = (a == 2);
+              D[a] = 0.5 * (mg(i + di, j + dj, k + dk, BX_INDEX + c) - mg(i - di, j - dj, k - dk, BX_INDEX + c));
+            }
+            CellMetric::gradient(Xb, D, G[c]);
+          }
+          J[0] = G[2][1] - G[1][2]; J[1] = G[0][2] - G[2][0]; J[2] = G[1][0] - G[0][1];
+        } else {
+          J[0] = d(1, 2) - d(2, 1); J[1] = d(2, 0) - d(0, 2); J[2] = d(0, 1) - d(1, 0);
+        }
         Real B[3] = {mg(i, j, k, BX_INDEX), mg(i, j, k, BY_INDEX), mg(i, j, k, BZ_INDEX)};
         if (enable_bg_field) {
-          const Real x = prob_lo[0] + (i + 0.5) * dx[0];
-          const Real y = cellCoord(prob_lo, dx, 1, j);
-          const Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+          Real x, y, z;
+          mt.center(i, j, k, x, y, z);
           Vector3 B0{0.0, 0.0, 0.0};
           ProblemBackgroundField(x, y, z, time, B0, prob_params);
           B[0] += B0.x; B[1] += B0.y; B[2] += B0.z;
@@ -651,6 +671,14 @@ void AmrMultifluidSolver::prepareAmbipolarStiff(int lev, Real time, Real dt_half
           // trace of the cell: rho_s < trace_frac * rho (trace_frac <= 0: never, the plain central difference everywhere)
           const bool trace = cons[s](i, j, k, D_INDEX) < trace_frac * rho_cell;
           Real A[3] = {0.0, 0.0, 0.0};
+          if (shell) {
+            const Real D[3] = {-grad(pres(s, i - 1, j, k), p0, pres(s, i + 1, j, k), 1.0, trace),
+                               -grad(pres(s, i, j - 1, k), p0, pres(s, i, j + 1, k), 1.0, trace),
+                               -grad(pres(s, i, j, k - 1), p0, pres(s, i, j, k + 1), 1.0, trace)};
+            CellMetric::gradient(Xb, D, A);
+            for (int c = 0; c < 3; ++c) fa(i, j, k, 4 + 3 * s + c) += A[c];
+            continue;
+          }
           A[0] = -grad(pres(s, i - 1, j, k), p0, pres(s, i + 1, j, k), dx[0], trace);
 #if (AMREX_SPACEDIM >= 2)
           A[1] = -grad(pres(s, i, j - 1, k), p0, pres(s, i, j + 1, k), dx[1], trace);
@@ -784,10 +812,12 @@ void AmrMultifluidSolver::ErrorEst(int lev, amrex::TagBoxArray &tags, Real time,
   fillGhostCells(lev, time);
 
   const auto prob_lo = geom[lev].ProbLoArray();
+  const CellMetric mt = cellMetric(lev);
   const auto dx = geom[lev].CellSizeArray();
   // The tagging hook has no time argument; the time of the regrid is handed to it as the parameter "tulip_time" (code units)
   ProblemParams prob = m_prob_params;
   prob.set("tulip_time", time);
+  const int interface_level = m_coupling.interface_level;
   int num_sp = m_state.registry().numSpecies();
 
   // Refinement criterion of every species: ProblemTagCell sees the 5 conserved components of one species per call (it is not
@@ -802,11 +832,19 @@ void AmrMultifluidSolver::ErrorEst(int lev, amrex::TagBoxArray &tags, Real time,
 
       // Dispatch GPU kernel evaluating user-defined refinement criteria (e.g. density gradient, current sheets)
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        Real x = prob_lo[0] + (i + 0.5) * dx[0];
-        Real y = cellCoord(prob_lo, dx, 1, j);
-        Real z = (AMREX_SPACEDIM == 3) ? (prob_lo[2] + (k + 0.5) * dx[2]) : 0.0;
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
 
         // ProblemTagCell returns true if local flow features require spatial refinement
+        if (mt.r_cover > 0.0) {
+          // spherical shell: nothing to refine well below the interface; the finest level all along it (stencils: two cells diagonally)
+          const Real r = std::sqrt(x * x + y * y + z * z), h = 3.5 * mt.dx[0];
+          if (r < mt.r_cover - h) return;
+          if (r < mt.r_cover + h && lev < interface_level) {
+            tag_arr(i, j, k) = amrex::TagBox::SET;
+            return;
+          }
+        }
         if (ProblemTagCell(lev, x, y, z, cons_arr, mag_arr, i, j, k, prob)) {
           tag_arr(i, j, k) = amrex::TagBox::SET;
         }

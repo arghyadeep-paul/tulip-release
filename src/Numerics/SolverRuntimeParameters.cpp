@@ -224,7 +224,7 @@ void AmrMultifluidSolver::readParameters() {
   // tulip.warnings_file: the [TULIP WARNING] lines (positivity repairs, PLM fallbacks, explicit relative forces) go to this file,
   // appended (a restart continues it), so that the standard output (a batch log) keeps the step lines readable
   pp.query("warnings_file", m_warnings_file);
-  if (!m_warnings_file.empty() && amrex::ParallelDescriptor::IOProcessor()) {
+  if (!m_warnings_file.empty() && !m_is_shell && amrex::ParallelDescriptor::IOProcessor()) {
     m_warn_stream = std::make_shared<std::ofstream>(m_warnings_file, std::ios::app);
     if (!m_warn_stream->good()) amrex::Abort("Tulip: cannot open tulip.warnings_file '" + m_warnings_file + "'");
     *m_warn_stream << "# TULIP warnings, run started (restart: " << (m_restart_file.empty() ? std::string("none") : m_restart_file) << ")\n";
@@ -356,6 +356,8 @@ void AmrMultifluidSolver::readParameters() {
         is_per ? BoundaryType::Periodic : BoundaryType::ZeroGradient;
   }
 
+  // the shell has no Cartesian faces (its radial boundaries: shell.inner_bc, shell.outer_bc, createShell) and no outer sponge
+  if (!m_is_shell) {
   // Parse directional physical boundary conditions
   std::string str_bc;
   if (pp.query("bc_xlo", str_bc))
@@ -450,6 +452,8 @@ void AmrMultifluidSolver::readParameters() {
       n_error_buf[lev] = amrex::IntVect(AMREX_D_DECL(4, 4, 4));
     }
   }
+
+  }   // !m_is_shell
 
   // Check optional gravity input vector
   amrex::Vector<Real> g_vec(3, 0.0);

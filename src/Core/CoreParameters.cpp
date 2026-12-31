@@ -148,6 +148,29 @@ void registerCoreParameters(ParameterSet& p) {
         p.declareBool(std::string("absorbing.") + face, false, std::string("absorbing layer on the ") + face + " face");
     }
 
+    p.group("spherical shell ([shell]: shell.; 3D; src/Numerics/SolverShell.cpp): the region around the body is solved on a cubed-sphere grid. "
+            "Needs r_interface (coupled to the Cartesian grid) or alone = 1");
+    p.declare("shell.r_interface", 0.0, "the Cartesian grid is solved above this radius; its cells below take the solution of the shell").min(0.0);
+    p.declareBool("shell.alone", false, "only the shell is advanced (tests); the Cartesian grid stays at its initial state");
+    p.declare("shell.r_min", 0.0, "inner radius: the surface of the body of ProblemObstacle").min(0.0);
+    p.declare("shell.r_max", 0.0, "outer radius, at least sqrt(3) Cartesian cells beyond r_interface").min(0.0);
+    p.declareInt("shell.nr", 0, "radial cells").min(0);
+    p.declareInt("shell.n", 16, "angular cells per side of each of the six panels").min(8);
+    p.declare("shell.stretch", 1.0, "ratio of the thickness of a radial cell to the one below").min(0.0);
+    p.declareInt("shell.max_grid_a", 16, "largest angular size of a grid (a grid spans all radii)").min(4);
+    p.declare("shell.cfl", 0.0, "Courant number of the shell (default: tulip.cfl)").min(0.0);
+    p.declareString("shell.inner_bc", "body",
+                    "inner boundary: body (state of ProblemObstacle), body_flow (its density and pressure, rho u r^2 of the first cell), or a "
+                    "type of tulip.bc_ with the radius as normal",
+                    {"body", "body_flow", "zero_gradient", "reflective", "userdef", "diode", "open_inflow"});
+    p.declareString("shell.outer_bc", "external", "outer boundary: external (the Cartesian solution; alone = 1: zero_gradient), or a type of tulip.bc_",
+                    {"external", "zero_gradient", "reflective", "userdef", "diode", "open_inflow"});
+    p.declareBool("shell.well_balanced", true, "hydrostatic reconstruction along the radius: an isothermal atmosphere at rest stays at rest");
+    p.declareBool("shell.flux_correction", true, "the mass of every species that left the shell but did not enter the Cartesian grid is returned to the "
+                  "first Cartesian cells above the interface");
+    p.declareInt("shell.interface_level", 0, "refinement level of the Cartesian cells at the interface (default: amr.max_level)").min(0);
+    p.declareInt("shell.monitor_int", 0, "coarse steps between two lines with the mass that passed the interface (0: none)").min(0);
+
     p.group("mesh ([mesh]: amr.; AMReX reads further amr. keys, see AMReX_AmrMesh)");
     p.declareInt("amr.n_cell", 0, "number of cells of the base grid, one per direction").required();
     p.declareInt("amr.max_level", 0, "finest level (0: no refinement)").min(0);

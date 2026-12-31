@@ -43,7 +43,9 @@ namespace Tulip {
  * @brief Constructor initializing problem species, state containers,
  * problem source terms, and boundary conditions via ProblemInterface.H.
  */
-AmrMultifluidSolver::AmrMultifluidSolver() {
+AmrMultifluidSolver::AmrMultifluidSolver() { setup(); }
+
+void AmrMultifluidSolver::setup() {
   // 0. Parse runtime configuration and parameters deck
   readParameters();
   if (!geom[0].IsCartesian()) {
@@ -160,7 +162,7 @@ AmrMultifluidSolver::AmrMultifluidSolver() {
   }
 
   // Activate absorbing boundary sponge configuration if requested by problem physics
-  if (m_physics_config.has_absorbing_boundary) {
+  if (m_physics_config.has_absorbing_boundary && !m_is_shell) {
     m_absorbing_config.enabled = true;
     m_has_absorbing_boundary = true;
   }
@@ -325,6 +327,10 @@ AmrMultifluidSolver::AmrMultifluidSolver() {
   // 4. Setup default boundary conditions
   setupDefaultBCs();
 
+  if (m_is_shell) return;
+  // Spherical shell ([shell] section of the deck): a second solver
+  createShell();
+
   // 5. All deck keys have been read: an unknown key stops the run here, before any grid is built
   checkInputs();
 }
@@ -351,6 +357,7 @@ void AmrMultifluidSolver::initSimulation() {
       actual_file = findLatestPlotfile(m_plot_file_prefix);
     }
     restart(actual_file);
+    initShell(actual_file);
     // A plotfile written with insufficient nesting (before ensureProperNesting existed) is regridded once before the
     // first step: the new grids are nested, the data come from the valid cells of the old ones
     if (m_nesting_repair) {
@@ -383,6 +390,7 @@ void AmrMultifluidSolver::initSimulation() {
       applyInternalBoundary(lev - 1, 0.0);
       enforceLevelFloors(lev - 1, 0.0, 0, false);
     }
+    initShell("");
     // Prepare multi-level radiation ray tracing and optical depths
     m_source_manager.prepareHierarchy(m_state, geom, finest_level, 0.0, 0.0);
     // Write initial step 0 plotfile
@@ -401,6 +409,10 @@ void AmrMultifluidSolver::initSimulation() {
  * @param max_steps Maximum number of time integration steps.
  */
 void AmrMultifluidSolver::evolve(Real target_time, int max_steps) {
+  if (m_shell_alone) {
+    evolveShellAlone(target_time, max_steps);
+    return;
+  }
   // Output mode: time interval (default plot_dt = stop_time / 100) unless a step interval was given
   const bool plot_by_time = (m_plot_int <= 0);
   if (plot_by_time) {
@@ -440,6 +452,7 @@ void AmrMultifluidSolver::evolve(Real target_time, int max_steps) {
     }
 
     // Advance full multifluid system by dt using Strang-split TVD-RK2 and SUNDIALS CVODE
+    if (m_shell) coupleShell(m_cum_time, dt);
     if (m_subcycling) {
       advanceCoarseStep(dt);
     } else {
@@ -475,7 +488,7 @@ void AmrMultifluidSolver::evolve(Real target_time, int max_steps) {
     // ambipolar super time stepping: largest number of RKL2 stages of the step (stage counts are equal on all ranks)
     const std::string sts_tag = m_ambipolar_sts ? (" | sts " + std::to_string(m_sts_stages_max)) : std::string();
     // outflow through userdef faces (a setup error, see userdefOutflowTag): shown on the step line while it lasts
-    const std::string userdef_tag = userdefOutflowTag();
+    const std::string userdef_tag = userdefOutflowTag() + (m_shell ? " | shell " + std::to_string(m_shell_substeps) : std::string());
     std::string fail_tag =
         (global_retried > 0)
             ? (" [" + std::to_string(global_retried) + " cell(s) integrated in sub-intervals]")
