@@ -552,6 +552,7 @@ void AmrMultifluidSolver::redistributeOverdraft(int lev, Real time) {
   amrex::Vector<amrex::MultiFab> u(num_sp);
   for (int s = 0; s < num_sp; ++s) {
     u[s].define(ba, dm, NUM_FLUID_VARS, 1);
+    u[s].setBndry(0.0);   // ghost cells that no box fills: behind the faces of the domain and around the boxes of a fine level
     amrex::MultiFab::Copy(u[s], m_state.speciesConserved(lev, s), 0, 0, NUM_FLUID_VARS, 0);
     u[s].FillBoundary(period);
   }
