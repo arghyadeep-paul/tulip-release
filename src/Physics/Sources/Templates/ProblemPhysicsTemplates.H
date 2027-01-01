@@ -32,7 +32,7 @@ Real ProblemCollisionRate(int s1, int s2, Real rho1, Real rho2,
                           const Vector3& u1, const Vector3& u2,
                           Real T1, Real T2, Real v_rel,
                           const ProblemParams& params) {
-    amrex::ignore_unused(rho1, u1, u2, T1, T2);
+    amrex::ignore_unused(rho1, rho2, u1, u2, T1, T2, v_rel);
 
     // Example 1: Constant collision frequency between species 0 and 1
     if ((s1 == 0 && s2 == 1) || (s1 == 1 && s2 == 0)) {
@@ -40,11 +40,11 @@ Real ProblemCollisionRate(int s1, int s2, Real rho1, Real rho2,
         return nu_0;
     }
 
-    // Example 2: Physical cross-section model: nu = sigma * rho_partner * v_rel
+    // Example 2: Cross section. A particle of s1 collides with the frequency nu_12 = sigma * rho2 * v_rel (sigma per unit mass of the
+    // partner), so rho1 * nu_12 = sigma * rho1 * rho2 * v_rel = nu * mu_rho with the symmetric frequency nu = sigma * (rho1 + rho2) * v_rel
     // if ((s1 == 0 && s2 == 1) || (s1 == 1 && s2 == 0)) {
     //     Real sigma_code = params.get("sigma_cx_code", 1.0);
-    //     Real rho_partner = (s1 == 0) ? rho2 : rho1;
-    //     return sigma_code * rho_partner * v_rel;
+    //     return sigma_code * (rho1 + rho2) * v_rel;
     // }
 
     return 0.0; // No collision for unlisted pairs
