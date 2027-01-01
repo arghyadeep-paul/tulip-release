@@ -422,9 +422,10 @@ void AmrMultifluidSolver::evolve(Real target_time, int max_steps) {
     m_next_plot_time = (std::floor(m_cum_time / m_plot_dt + 1.0e-9) + 1.0) * m_plot_dt;
   }
 
-  // March forward in time until target time or step limit reached
-  bool last_state_written = false;
-  while (m_cum_time < target_time && m_step_count < max_steps) {
+  // March forward in time until target time or step limit reached. The times of the steps add up with round-off: a state within a
+  // relative 1e-12 of the target time is at the target time, and no further step is taken
+  bool last_state_written = (m_step_count == 0);   // the initial state was written at start-up
+  while (m_cum_time < target_time * (1.0 - 1.0e-12) && m_step_count < max_steps) {
     last_state_written = false;
     // wall-clock time of the step (rank 0), from here to the step line after the reductions below (regrid and output excluded)
     const double wall_start = amrex::ParallelDescriptor::second();
