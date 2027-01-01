@@ -147,11 +147,12 @@ This set-up is not in the repository yet; it will be released shortly.
 
 ### The spherical shell
 
-The base of a planetary atmosphere is thin: its scale height can be a hundredth of the planetary radius or less. Cartesian cells
-that resolve it are small in all three directions and cover the whole surface of the planet, so this layer often takes most of the
-computing time of a 3D run. But the atmosphere varies quickly only along the radius. TULIP can therefore solve the base on a second,
-spherical grid, whose cells are thin along the radius and wide along the surface. The Cartesian grid starts higher up, where larger
-cells are sufficient.
+Close to the planet, the density of an atmosphere drops very quickly with height, often within a hundredth of the planet's radius or
+less. A simulation needs very small cells to follow this. On a Cartesian grid, cells that are small in height are also small
+sideways, so it takes a huge number of them to cover the whole planet, and a 3D run can spend most of its time on this thin layer.
+Sideways, though, the atmosphere changes slowly, and such small cells are not needed there. TULIP can therefore use a separate
+spherical grid close to the planet, with cells that are thin in height and wide along the surface. The Cartesian grid takes over
+higher up, where larger cells are good enough.
 
 ![The spherical shell inside the adaptive Cartesian grid, in four panels that zoom in on the base](docs/images/spherical_shell_grid.png)
 
@@ -168,10 +169,9 @@ magnetic field.
 The interface can lie at any radius inside the domain. It belongs where the Cartesian cells resolve the gas, with about four cells
 per scale height, and below structures such as a bow shock, which the adaptive grid follows better.
 
-To use the shell, add a `[shell]` section to the deck; the problem files stay as they are. In the example
-[`Problems/shell_wind`](Problems/shell_wind), the magnetized wind of a planet, the run with the shell is 3.7 times faster than the
-one on the Cartesian grid alone, and the mass-loss rates agree within 2 %. The user guide explains how to choose the grid (chapter
-"The Spherical Shell").
+To use the shell, add a `[shell]` section to the deck; the problem files stay as they are. The example
+[`Problems/shell_wind`](Problems/shell_wind) is the magnetized wind of a planet. The user guide explains how to choose the grid
+(chapter "The Spherical Shell").
 
 ## Installation
 
