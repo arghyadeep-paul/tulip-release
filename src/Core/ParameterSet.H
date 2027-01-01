@@ -25,17 +25,19 @@
  *     declaration is the only place of the default;
  *   - an OPTIONAL key (declareOptional) is not injected: params.has(key) tells whether the deck gave it;
  *   - a declared string key that the deck does not give is added to the ParmParse table with its default;
- *   - values are checked against min / max / the list of choices; `required` keys must be present.
+ *   - values are checked against min / above / max / the list of choices; `required` keys must be present.
  * A problem without any declaration may have no `problem.` keys in its deck: a deck that gives some stops the run.
  *
  * Keys are case-insensitive (stored in lower case). The same class holds the table of the core keys
- * (registerCoreParameters, CoreParameters.cpp), which drives `tulip --help-params`.
+ * (registerCoreParameters, CoreParameters.cpp), which drives `tulip --help-params` and the check of the values of the deck
+ * (ParamParser::checkCoreValues).
  */
 
 #include "src/Core/Types.H"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <iomanip>
 #include <ostream>
 #include <sstream>
@@ -59,6 +61,7 @@ public:
         bool required{false};
         bool optional{false};               ///< may be absent and has no default (not injected: the problem tests params.has)
         bool has_min{false}, has_max{false};
+        bool min_excluded{false};           ///< the value must be larger than min_value (above), not equal to it
         double min_value{0.0}, max_value{0.0};
         std::vector<std::string> choices;   ///< allowed (lower-case) values of a string key; empty: any
     };
@@ -95,7 +98,9 @@ public:
     }
 
     // Modifiers of the parameter declared last
-    ParameterSet& min(double v) { last().has_min = true; last().min_value = v; return *this; }
+    ParameterSet& min(double v) { last().has_min = true; last().min_value = v; last().min_excluded = false; return *this; }
+    /// The value must be larger than v
+    ParameterSet& above(double v) { min(v); last().min_excluded = true; return *this; }
     ParameterSet& max(double v) { last().has_max = true; last().max_value = v; return *this; }
     ParameterSet& required() { last().required = true; return *this; }
     /// Heading under which the following declarations are listed by --help-params
@@ -109,6 +114,17 @@ public:
         return nullptr;
     }
 
+    /// What is wrong with the value d of a numeric parameter; empty: nothing
+    static std::string valueError(const Entry& e, double d) {
+        if (e.kind == Kind::Int && d != std::floor(d)) return "must be an integer";
+        if (e.kind == Kind::Bool && d != 0.0 && d != 1.0) return "must be 0 or 1";
+        if (e.has_min && !(e.min_excluded ? d > e.min_value : d >= e.min_value)) {
+            return std::string("must be ") + (e.min_excluded ? "> " : ">= ") + formatNumber(e.min_value);
+        }
+        if (e.has_max && !(d <= e.max_value)) return "must be <= " + formatNumber(e.max_value);
+        return std::string();
+    }
+
     /// Table for --help-params
     void print(std::ostream& os, const std::string& key_prefix = "") const {
         std::string current = "\x01";
@@ -119,7 +135,7 @@ public:
                               : (e.optional ? std::string("optional, no default")
                                             : ("default " + (e.def_text.empty() ? std::string("\"\"") : e.def_text)))) << ")";
             if (e.has_min || e.has_max) {
-                os << "  range " << (e.has_min ? formatNumber(e.min_value) : std::string("-inf")) << " .. "
+                os << "  range " << (e.has_min ? (e.min_excluded ? "> " : "") + formatNumber(e.min_value) : std::string("-inf")) << " .. "
                    << (e.has_max ? formatNumber(e.max_value) : std::string("inf"));
             }
             if (!e.choices.empty()) {

@@ -1,11 +1,12 @@
 /**
  * @file CoreParameters.cpp
- * @brief Table of the deck keys that the core reads, for `tulip --help-params` and tulip_used.inputs.
+ * @brief Table of the deck keys that the core reads, for `tulip --help-params`, tulip_used.inputs and the check of their values.
  *
- * The table is documentation, not the reader: AmrMultifluidSolver::readParameters (and AMReX for geometry. / amr.) read the
- * keys, and any key of the deck that nothing reads is an error (AmrMultifluidSolver::checkInputs). tests/check_parameter_table.sh
- * compares the key names of this table with the keys that the code reads, so the two cannot drift apart. The defaults here
- * are the defaults of the code (AmrMultifluidSolver.H); a change of a default needs a change here.
+ * AmrMultifluidSolver::readParameters (and AMReX for geometry. / amr.) read the keys; the table does not. Any key of the deck that
+ * nothing reads is an error, and so is a number outside the range given here (AmrMultifluidSolver::checkInputs,
+ * ParamParser::checkCoreValues). The values of text keys are checked where they are read, which also accepts synonyms that the lists
+ * here leave out. tests/check_parameter_table.sh compares the key names of this table with the keys that the code reads, so the two
+ * cannot drift apart. The defaults here are the defaults of the code (AmrMultifluidSolver.H); a change of a default needs a change here.
  *
  * Deck sections map to ParmParse namespaces as in ParamParser::prepareInputs: [time], [numerics], [mhd], [io] -> tulip.,
  * [mesh] / [amr] -> amr., [geometry] -> geometry., [boundary] -> tulip.bc_, [obstacle] type -> tulip.internal_bc_type,
@@ -21,8 +22,8 @@ void registerCoreParameters(ParameterSet& p) {
                                          "open_inflow", "absorbing"};
 
     p.group("run ([time], [io]; the root names stop_time, max_step and restart, e.g. on the command line, override these)");
-    p.declare("tulip.stop_time", 0.5, "simulation time at which the run stops (code time units)");
-    p.declareInt("tulip.max_step", 100, "maximum number of coarse steps");
+    p.declare("tulip.stop_time", 0.5, "simulation time at which the run stops (code time units)").min(0.0);
+    p.declareInt("tulip.max_step", 100, "maximum number of coarse steps").min(0);
     p.declareString("tulip.warnings_file", "",
                     "file of the [TULIP WARNING] lines (positivity repairs, PLM fallbacks, explicit relative forces), appended; "
                     "empty: the standard output");
@@ -32,7 +33,7 @@ void registerCoreParameters(ParameterSet& p) {
                   "level 0 of the deck holds the added domain); the added cells take the state of the nearest cell of the plotfile");
 
     p.group("numerics ([numerics], [time]: tulip.)");
-    p.declare("tulip.cfl", 0.4, "CFL number (0.4 in 2D, 0.3 in 3D if not given)").min(0.0);
+    p.declare("tulip.cfl", 0.4, "CFL number (0.4 in 2D, 0.3 in 3D if not given)").above(0.0);
     p.declareString("tulip.limiter", "vanleer", "TVD slope limiter of the reconstruction", {"vanleer", "minmod", "mc"});
     p.declareInt("tulip.boundary_slopes", 0, "1: second-order reconstruction at reflective and zero-gradient domain boundaries (one-sided slope of the boundary cell, mirrored / copied face state); 0: the boundary cell is first order").min(0).max(1);
     p.declare("tulip.glm_alpha", 0.1, "damping factor of the Dedner GLM divergence cleaning").min(0.0);
@@ -108,8 +109,8 @@ void registerCoreParameters(ParameterSet& p) {
     p.declare("tulip.gravity", 0.0, "constant gravitational acceleration, three values gx gy gz (adds a GravitySource)");
 
     p.group("stiff sources ([numerics]: tulip.)");
-    p.declare("tulip.cvode_rtol", 1.0e-6, "CVODE relative tolerance").min(0.0);
-    p.declare("tulip.cvode_atol_frac", 1.0e-12, "CVODE absolute tolerance as a fraction of the cell total of the component's group").min(0.0);
+    p.declare("tulip.cvode_rtol", 1.0e-6, "CVODE relative tolerance").above(0.0);
+    p.declare("tulip.cvode_atol_frac", 1.0e-12, "CVODE absolute tolerance as a fraction of the cell total of the component's group").above(0.0);
     p.declareBool("tulip.ode_optimise", true, "before CVODE, advance a cell by one explicit Heun-Euler step if its error estimate is below the CVODE tolerances (the cell skips CVODE); 0: CVODE in every active cell");
     p.declareInt("tulip.cvode_max_steps", 50000, "maximum number of internal steps of one CVODE integration").min(1);
     p.declareBool("tulip.cvode_fast_lu", true, "Newton systems of CVODE solved by TULIP's dense LU (same pivots and operations as SUNDIALS' dense LU); 0: SUNLinSol_Dense");
@@ -117,7 +118,7 @@ void registerCoreParameters(ParameterSet& p) {
     p.declare("tulip.cvode_reuse_jacobian_gate", 0.3, "largest relative change of any state component for the reuse of a Jacobian (densities, energies: own value; momenta: sqrt(2 rho E))").min(0.0);
 
     p.group("output ([io]: tulip.)");
-    p.declare("tulip.plot_dt", 0.0, "plotfile interval in simulation time (default mode: stop_time / 100). Not together with plot_int").min(0.0);
+    p.declare("tulip.plot_dt", 0.0, "plotfile interval in simulation time (default mode: stop_time / 100). Not together with plot_int").above(0.0);
     p.declareInt("tulip.plot_int", 0, "plotfile interval in steps. Not together with plot_dt").min(1);
     p.declareString("tulip.plot_file", "plt", "prefix of the plotfile directories");
     p.declareBool("tulip.plot_primitives_only", true, "write only the primitive variables of each species");
@@ -138,11 +139,11 @@ void registerCoreParameters(ParameterSet& p) {
     p.group("absorbing layer ([absorbing])");
     p.declareBool("absorbing.enable", false, "switch the absorbing layer on (also on by an absorbing face or config.has_absorbing_boundary)");
     p.declare("absorbing.thickness", 3.0, "layer thickness (code length)").min(0.0);
-    p.declare("absorbing.thickness_x", 0.0, "thickness in x if > 0 (overrides absorbing.thickness)");
-    p.declare("absorbing.thickness_y", 0.0, "thickness in y if > 0");
-    p.declare("absorbing.thickness_z", 0.0, "thickness in z if > 0");
-    p.declare("absorbing.damping_rate", 5.0, "maximum damping rate (1 / code time); absorbing.nu is the same key");
-    p.declare("absorbing.nu", 5.0, "same as absorbing.damping_rate");
+    p.declare("absorbing.thickness_x", 0.0, "thickness in x if > 0 (overrides absorbing.thickness)").min(0.0);
+    p.declare("absorbing.thickness_y", 0.0, "thickness in y if > 0").min(0.0);
+    p.declare("absorbing.thickness_z", 0.0, "thickness in z if > 0").min(0.0);
+    p.declare("absorbing.damping_rate", 5.0, "maximum damping rate (1 / code time); absorbing.nu is the same key").min(0.0);
+    p.declare("absorbing.nu", 5.0, "same as absorbing.damping_rate").min(0.0);
     p.declareInt("absorbing.ramp_order", 2, "exponent of the damping ramp").min(1);
     for (const char* face : {"xlo", "xhi", "ylo", "yhi", "zlo", "zhi"}) {
         p.declareBool(std::string("absorbing.") + face, false, std::string("absorbing layer on the ") + face + " face");
@@ -154,11 +155,11 @@ void registerCoreParameters(ParameterSet& p) {
     p.declareBool("shell.alone", false, "only the shell is advanced (tests); the Cartesian grid stays at its initial state");
     p.declare("shell.r_min", 0.0, "inner radius: the surface of the body of ProblemObstacle").min(0.0);
     p.declare("shell.r_max", 0.0, "outer radius, at least sqrt(3) Cartesian cells beyond r_interface").min(0.0);
-    p.declareInt("shell.nr", 0, "radial cells").min(0);
+    p.declareInt("shell.nr", 0, "radial cells (at least 4)").min(0);
     p.declareInt("shell.n", 16, "angular cells per side of each of the six panels").min(8);
-    p.declare("shell.stretch", 1.0, "ratio of the thickness of a radial cell to the one below").min(0.0);
+    p.declare("shell.stretch", 1.0, "ratio of the thickness of a radial cell to the one below").above(0.0);
     p.declareInt("shell.max_grid_a", 16, "largest angular size of a grid (a grid spans all radii)").min(4);
-    p.declare("shell.cfl", 0.0, "Courant number of the shell (default: tulip.cfl)").min(0.0);
+    p.declare("shell.cfl", 0.0, "Courant number of the shell (default: tulip.cfl)").above(0.0);
     p.declareString("shell.inner_bc", "body",
                     "inner boundary: body (state of ProblemObstacle), body_flow (its density and pressure, rho u r^2 of the first cell), or a "
                     "type of tulip.bc_ with the radius as normal",
@@ -172,18 +173,18 @@ void registerCoreParameters(ParameterSet& p) {
     p.declareInt("shell.monitor_int", 0, "coarse steps between two lines with the mass that passed the interface (0: none)").min(0);
 
     p.group("mesh ([mesh]: amr.; AMReX reads further amr. keys, see AMReX_AmrMesh)");
-    p.declareInt("amr.n_cell", 0, "number of cells of the base grid, one per direction").required();
+    p.declareInt("amr.n_cell", 0, "number of cells of the base grid, one per direction").min(1).required();
     p.declareInt("amr.max_level", 0, "finest level (0: no refinement)").min(0);
     p.declareInt("amr.ref_ratio", 2, "refinement ratio between levels (read only if max_level > 0)").min(2);
     p.declareInt("amr.blocking_factor", 8, "grids are multiples of this size").min(1);
     p.declareInt("amr.max_grid_size", 32, "largest grid size").min(1);
-    p.declareInt("amr.regrid_int", 0, "steps between regrids (0: never regrid)").min(0);
+    p.declareInt("amr.regrid_int", 0, "steps between regrids (0 or -1: never regrid)").min(-1);
     p.declareInt("amr.n_error_buf", 4, "cells added around each tagged cell").min(0);
 
     p.group("geometry ([geometry])");
     p.declare("geometry.prob_lo", 0.0, "lower corner of the domain").required();
     p.declare("geometry.prob_hi", 1.0, "upper corner of the domain").required();
-    p.declareInt("geometry.is_periodic", 0, "1 per periodic direction, 0 otherwise (one value per direction)");
+    p.declareInt("geometry.is_periodic", 0, "1 per periodic direction, 0 otherwise (one value per direction)").min(0).max(1);
     p.declareInt("geometry.coord_sys", 0, "must be 0 (Cartesian): the solver has no terms for curvilinear coordinates");
 }
 

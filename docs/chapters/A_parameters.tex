@@ -1,7 +1,7 @@
 \chapter{Run-Time Parameters of the Solver}
 \label{app:params}
 
-This appendix lists every deck key that the solver reads, grouped by topic, with its default and a short description; the sections named in the descriptions give the details. \code{./tulip -{}-help-params} prints the same keys together with the \code{[problem]} keys of the problem it was built for (Section~\ref{sec:cmdline}), and the file \file{tulip\_used.inputs} records the values that a run actually used (Section~\ref{sec:used_inputs}).
+This appendix lists every deck key that the solver reads, grouped by topic, with its default and a short description; the sections named in the descriptions give the details. \code{./tulip -{}-help-params} prints the same keys with the range of values that each of them accepts, together with the \code{[problem]} keys of the problem it was built for (Section~\ref{sec:cmdline}), and the file \file{tulip\_used.inputs} records the values that a run actually used (Section~\ref{sec:used_inputs}).
 
 The keys are given with their full names. In a deck they are usually written without their prefix, in the section given below the heading of each table (Section~\ref{sec:deck}): \code{cfl = 0.3} in the section \code{[numerics]} sets the key \key{tulip.cfl}. A switch takes the value 0 (off) or 1 (on). A key that takes one value per direction, such as \key{amr.n\_cell}, takes as many values as the problem has dimensions.
 

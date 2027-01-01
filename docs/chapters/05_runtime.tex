@@ -98,7 +98,7 @@ rho_0 = 1.0
 TULIP recognizes a deck by its file extension, \file{.params} (or the older \file{.ini}), or by a section header among its first 20 lines.
 % Any other (non .cpp and non .H) file extension is handed to AMReX unchanged, as an AMReX inputs file with full key names; in such a file the keys keep their case.
 
-\paragraph{Checks.} At start-up TULIP checks that the code reads every key of the deck. If the deck contains keys that were not read, the run stops and lists them, because a misspelled or obsolete key would otherwise be ignored. A key can also go unread because the option it belongs to is off: \key{amr.ref\_ratio}, for example, is read only when \key{amr.max\_level}~$>0$, and is the one exception that the check tolerates. Values are checked against their declared type, range and choices, and a required key that is missing stops the run as well.
+\paragraph{Checks.} At start-up TULIP checks that the code reads every key of the deck. If the deck contains keys that were not read, the run stops and lists them, because a misspelled or obsolete key would otherwise be ignored. A key can also go unread because the option it belongs to is off: \key{amr.ref\_ratio}, for example, is read only when \key{amr.max\_level}~$>0$, and is the one exception that the check tolerates. The values are checked too: a value of the wrong type, outside the range of its key, or not among its choices stops the run, and so does a required key that is missing. \code{./tulip -{}-help-params} shows the ranges and choices.
 
 \paragraph{\file{tulip\_used.inputs}.}
 \label{sec:used_inputs}

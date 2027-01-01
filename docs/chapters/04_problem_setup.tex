@@ -97,8 +97,8 @@ The magnetic field has no switch. It is evolved, with divergence cleaning \citep
 \begin{lstlisting}[language=C++]
 void ProblemDeclareParameters(ParameterSet& p) {
     p.group("initial state");                    // heading in --help-params
-    // a real key: name, default, description
-    p.declare("rho_0", 1.0, "background density").min(0.0);
+    // a real key: name, default, description and range
+    p.declare("rho_0", 1.0, "background density").above(0.0);
     p.declareInt("n_bins", 2, "number of spectral bins").min(1).max(8);
     p.declareBool("use_wind", false, "switch the wind on");
     p.declareString("profile", "parker", "wind profile", {"parker", "isothermal"});
@@ -107,7 +107,7 @@ void ProblemDeclareParameters(ParameterSet& p) {
     p.declareOptional("p_planet", "pressure of the planet; derived if absent");
 }
 \end{lstlisting}
-At start-up TULIP compares the deck with these declarations. A \code{problem.} key that is not declared stops the run, since it is most likely a typing error; so does a value of the wrong type or outside its range, and a required key that is missing. A declared key that the deck does not give takes its declared default when available. A key declared with \code{declareOptional} has no default: it is either in the deck or absent, and the hooks find out which with \code{params.has("<param>")}. \code{./tulip --help-params} lists the declarations together with the keys of the solver. The run log prints the final value of every problem parameter.
+The range includes the limits set with \code{min} and \code{max}; \code{above} sets a lower limit that is itself not allowed. At start-up TULIP compares the deck with these declarations. A \code{problem.} key that is not declared stops the run, since it is most likely a typing error; so does a value of the wrong type or outside its range, and a required key that is missing. A declared key that the deck does not give takes its declared default when available. A key declared with \code{declareOptional} has no default: it is either in the deck or absent, and the hooks find out which with \code{params.has("<param>")}. \code{./tulip --help-params} lists the declarations together with the keys of the solver. The run log prints the final value of every problem parameter.
 
 \paragraph{Reading the values.} The hooks receive the numeric parameters in the argument \code{const ProblemParams\& params}:
 \begin{lstlisting}[language=C++]

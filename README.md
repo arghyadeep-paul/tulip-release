@@ -223,7 +223,8 @@ Tulip simulation completed successfully.
 ```
 
 `./tulip --check tulip.params` reads a deck and builds the physics without running it, and `./tulip --help-params` lists every
-run-time key with its default. Unknown keys in a deck will stop the run, so typos don't go unnoticed.
+run-time key with its default and its range. Unknown keys in a deck and values out of range will stop the run, so typos don't go
+unnoticed.
 
 The output is a series of AMReX plotfiles, which VisIt, ParaView and yt open directly. `postprocessing/tupy.py` is a single Python file (it only needs NumPy) that reads them
 at a specified refinement level and over a specified part of the domain:

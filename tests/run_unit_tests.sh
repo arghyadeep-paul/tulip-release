@@ -58,7 +58,8 @@ run_physics_test test_electron_model "src/Core/DefaultProblemHooks.cpp src/Numer
 run_physics_test test_chemistry_file "src/Core/DefaultProblemHooks.cpp src/Physics/Chemistry/ChemistryFile.cpp src/Physics/Chemistry/ChemistryModel.cpp" ""
 run_physics_test test_ray_transport "" "" "mpirun -np 2"
 
-for c in "unknown:unknown problem parameter" "range:must be >=" "integer:must be an integer" "choice:must be one of" "required:is required but not" "undeclared:declares none"; do
+for c in "unknown:unknown problem parameter" "range:must be >=" "integer:must be an integer" "choice:must be one of" "required:is required but not" "undeclared:declares none" \
+         "core_range:tulip.boundary_slopes = 2: must be <= 1" "core_above:tulip.cfl = .*must be > 0" "core_integer:must be an integer"; do
     name=${c%%:*}; want=${c#*:}
     if "$out/test_parameters" --reject "$name" > "$out/rej.log" 2>&1; then
         echo "  [FAIL] rejection case '$name': the run was not stopped"; status=1

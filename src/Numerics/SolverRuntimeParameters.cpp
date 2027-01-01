@@ -115,10 +115,11 @@ AmrMultifluidSolver::parseInternalBoundaryType(const std::string &str) {
 }
 
 /**
- * @brief Stops the run if the deck contains a key that nothing read: a misspelled or obsolete key, whose value would
- * silently have no effect. AMReX marks every ParmParse entry that a query touched, so the check covers the core keys, the
- * AMReX keys (geometry., amr., amrex.) and every key that a problem hook reads through ParmParse; the `problem.` keys
- * are checked against the declaration of the problem (ParameterSet, loadProblemParams).
+ * @brief Stops the run if the deck contains a key that nothing read (a misspelled or obsolete key, whose value would
+ * silently have no effect), or a number outside the range of its key (ParamParser::checkCoreValues). AMReX marks every ParmParse
+ * entry that a query touched, so the first check covers the core keys, the AMReX keys (geometry., amr., amrex.) and every key that a
+ * problem hook reads through ParmParse; the `problem.` keys are checked against the declaration of the problem (ParameterSet,
+ * loadProblemParams).
  */
 void AmrMultifluidSolver::checkInputs() const {
   std::vector<std::string> unused = amrex::ParmParse::getUnusedInputs();
@@ -127,7 +128,10 @@ void AmrMultifluidSolver::checkInputs() const {
     unused.erase(std::remove_if(unused.begin(), unused.end(), [](const std::string &k) { return k.rfind("amr.ref_ratio", 0) == 0; }),
                  unused.end());
   }
-  if (unused.empty()) return;
+  if (unused.empty()) {
+    ParamParser::checkCoreValues();
+    return;
+  }
   std::string msg = "Tulip: " + std::to_string(unused.size()) +
                     " unknown or unused key(s) in the deck (misspelled or obsolete; `tulip --help-params` lists the valid keys). "
                     "A key can also be unused because the option it belongs to is off (e.g. amr.ref_ratio needs amr.max_level > 0):";

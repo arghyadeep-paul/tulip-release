@@ -149,6 +149,38 @@ public:
     }
 
     /**
+     * @brief Checks the values that the deck and the command line give to the keys of the core against the table of
+     * CoreParameters.cpp (range, integer, 0 or 1). The values of text keys are checked where they are read, by code that knows every
+     * accepted spelling. Call when the run has read its keys: the check marks the keys as used (AmrMultifluidSolver::checkInputs).
+     */
+    static void checkCoreValues() {
+        ParameterSet core;
+        registerCoreParameters(core);
+        std::vector<std::string> errors;
+        const amrex::ParmParse pp;
+        for (const auto& e : core.entries()) {
+            if (e.kind == ParameterSet::Kind::String) continue;
+            std::vector<std::string> names = {e.key};
+            if (e.key == "tulip.stop_time" || e.key == "tulip.max_step") names.push_back(e.key.substr(6));   // also read without prefix (main.cpp)
+            for (const std::string& name : names) {
+                std::vector<std::string> words;   // one per direction for some keys
+                if (!pp.contains(name.c_str()) || !pp.queryarr(name.c_str(), words)) continue;
+                if (e.kind == ParameterSet::Kind::Bool && words.size() == 1 && isBoolWord(words[0])) continue;
+                std::vector<double> values;       // read as the solver reads them, expressions included
+                pp.queryarr(name.c_str(), values);
+                for (std::size_t i = 0; i < values.size(); ++i) {
+                    const std::string error = ParameterSet::valueError(e, values[i]);
+                    if (!error.empty()) errors.push_back(name + " = " + (i < words.size() ? words[i] : std::to_string(values[i])) + ": " + error);
+                }
+            }
+        }
+        if (errors.empty()) return;
+        std::string msg = "Tulip: invalid value(s) in the deck (`tulip --help-params` lists the keys with their ranges):";
+        for (const auto& s : errors) msg += "\n  " + s;
+        amrex::Abort(msg);
+    }
+
+    /**
      * @brief Removes the temporary AMReX inputs file written by prepareInputs().
      * Call after amrex::Initialize (AMReX reads the file during initialization).
      */
@@ -245,10 +277,10 @@ public:
             } catch (...) {
                 is_numeric = false;
             }
-            if (decl && decl->kind == ParameterSet::Kind::Bool && !is_numeric) {
+            if (decl && decl->kind == ParameterSet::Kind::Bool && !is_numeric && isBoolWord(val)) {
                 const std::string v = ParameterSet::lower(val);
-                if (v == "true" || v == "yes" || v == "on" || v == "t") { d = 1.0; is_numeric = true; }
-                else if (v == "false" || v == "no" || v == "off" || v == "f") { d = 0.0; is_numeric = true; }
+                d = (v == "true" || v == "yes" || v == "on" || v == "t") ? 1.0 : 0.0;
+                is_numeric = true;
             }
             if (decl) {
                 const std::string where = "problem." + key + " = " + val + ": ";
@@ -262,10 +294,8 @@ public:
                 } else if (!is_numeric) {
                     errors.push_back(where + "must be a number (" + ParameterSet::kindName(*decl) + ")");
                 } else {
-                    if (decl->kind == ParameterSet::Kind::Int && d != std::floor(d)) errors.push_back(where + "must be an integer");
-                    if (decl->kind == ParameterSet::Kind::Bool && d != 0.0 && d != 1.0) errors.push_back(where + "must be 0 or 1");
-                    if (decl->has_min && d < decl->min_value) errors.push_back(where + "must be >= " + ParameterSet::formatNumber(decl->min_value));
-                    if (decl->has_max && d > decl->max_value) errors.push_back(where + "must be <= " + ParameterSet::formatNumber(decl->max_value));
+                    const std::string error = ParameterSet::valueError(*decl, d);
+                    if (!error.empty()) errors.push_back(where + error);
                 }
             }
             if (!is_numeric) {
@@ -311,6 +341,13 @@ public:
     }
 
 private:
+    /// Words that a 0/1 key also accepts
+    static bool isBoolWord(const std::string& word) {
+        const std::string v = ParameterSet::lower(word);
+        for (const char* w : {"true", "false", "t", "f", "yes", "no", "on", "off"}) if (v == w) return true;
+        return false;
+    }
+
     static bool isParamsFile(const std::string& path) {
         if (path.find(".params") != std::string::npos || path.find(".ini") != std::string::npos) {
             return true;
