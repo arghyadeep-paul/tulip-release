@@ -119,6 +119,13 @@ void AmrMultifluidSolver::setup() {
     }
     for (int s = 0; s < reg.numSpecies(); ++s) {
       const auto &sp = reg.getSpecies(s);
+      // reactions, collisions, trace parents and the variables of the plotfiles find a species by its name
+      for (int q = 0; q < s; ++q) {
+        if (reg.getSpecies(q).name == sp.name) {
+          amrex::Abort("Tulip: two species have the name '" + sp.name + "' (config.addSpecies in ProblemSetupPhysics, or the [species] blocks "
+                       "of the chemistry file): every species needs a name of its own");
+        }
+      }
       if (!(sp.mass > 0.0)) {
         amrex::Abort("Tulip: species '" + sp.name + "' must have a positive mass");
       }
