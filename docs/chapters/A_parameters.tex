@@ -30,7 +30,7 @@ The keys are given with their full names. In a deck they are usually written wit
 \begin{params}
 \code{tulip.plot\_dt} & see right & a plotfile every \code{plot\_dt} of simulation time. This is the default mode: if neither \code{plot\_dt} nor \code{plot\_int} is given, \code{plot\_dt} is a hundredth of \code{stop\_time} \\
 \code{tulip.plot\_int} & not set & a plotfile every \code{plot\_int} coarse steps instead (at least 1). Giving both intervals stops the run \\
-\code{tulip.plot\_file} & \code{plt} & prefix of the plotfile names \\
+\code{tulip.plot\_file} & \code{plt} & prefix of the plotfile names; it may contain a directory \\
 \code{tulip.plot\_primitives\_only} & 1 & 1: density, velocity and pressure of each species; 0: also the conserved variables, temperatures and the electron density (Section~\ref{sec:plotvars}) \\
 \code{tulip.write\_plotfiles} & 1 & 0: no plotfile at all, not even the initial and the final one (for benchmarks; such a run cannot be restarted) \\
 \code{tulip.plot\_nfiles} & 64 & the data of a level go into at most this many files, written at the same time \\

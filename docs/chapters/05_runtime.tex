@@ -121,7 +121,7 @@ Key & Meaning \\
 \midrule
 \key{tulip.plot\_dt} & write a plotfile every \code{plot\_dt} of simulation time. This is the default mode, with $\code{plot\_dt}=\code{stop\_time}/100$ if neither interval is given \\
 \key{tulip.plot\_int} & write a plotfile every \code{plot\_int} coarse steps instead. Giving both intervals stops the run \\
-\key{tulip.plot\_file} & prefix of the plotfile names (default \code{plt}) \\
+\key{tulip.plot\_file} & prefix of the plotfile names (default \code{plt}). It may contain a directory, as in \code{out/plt\_}, which is created if it does not exist \\
 \key{tulip.plot\_primitives\_only} & 1 (default): the primitive variables only; 0: also the conserved and derived variables (Section~\ref{sec:plotvars}) \\
 \key{tulip.write\_plotfiles} & 0: no plotfile at all, not even the initial and the final one (for benchmarks; such a run cannot be restarted) \\
 \key{tulip.plot\_nfiles} & the data of a level go into at most this many files, written at the same time (default 64) \\
@@ -136,7 +136,7 @@ The initial and the final state are always written. A plotfile name is the prefi
 
 \section{Restarting}
 \label{sec:restart}
-Every plotfile can serve as a restart file. To continue a run from one, set \code{restart = plt00040} in the deck (in the \code{[time]} or \code{[io]} section), or \code{restart=plt00040} on the command line. \code{restart = last} (or \code{latest}, or \code{auto}) picks the plotfile with the highest number among the directories of the working directory whose names start with \key{tulip.plot\_file}; AMReX's backup copies, whose names contain \code{.old}, are ignored.
+Every plotfile can serve as a restart file. To continue a run from one, set \code{restart = plt00040} in the deck (in the \code{[time]} or \code{[io]} section), or \code{restart=plt00040} on the command line. \code{restart = last} (or \code{latest}, or \code{auto}) picks the plotfile with the highest number among those whose names are \key{tulip.plot\_file} followed by a number; AMReX's backup copies, whose names contain \code{.old}, are ignored.
 
 The levels, the grids, the time and the step count are taken from the plotfile, which may hold the primitive or the conserved variables. A run with evolved electrons needs the variable \code{p\_e} in it. The deck must describe the same mesh: the same \key{geometry.prob\_lo} and \key{prob\_hi}, and the same index domain on every level, so \key{amr.n\_cell} and \key{amr.ref\_ratio} may not change. A smaller \key{amr.max\_level} drops the finer levels of the plotfile.
 

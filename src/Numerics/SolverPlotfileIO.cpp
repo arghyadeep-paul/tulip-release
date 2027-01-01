@@ -27,6 +27,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -36,42 +37,38 @@
 
 namespace Tulip {
 
+namespace {
 /**
- * @brief Automatically locates the highest-step plotfile matching the given
- * prefix.
+ * @brief The plotfiles <prefix><number> on disk, in the order of their numbers. The prefix (tulip.plot_file) may contain a directory,
+ *        which the names returned here keep. Names with anything but digits after the prefix are left out: AMReX's backup copies
+ *        (<name>.old.<n>) and the plotfiles of the spherical shell.
+ */
+std::vector<std::pair<long, std::string>> listPlotfiles(const std::string &prefix) {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::path(prefix).parent_path();
+  const std::string stem = fs::path(prefix).filename().string();
+  std::vector<std::pair<long, std::string>> files;
+  std::error_code ec;
+  for (fs::directory_iterator it(dir.empty() ? fs::path(".") : dir, ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = it->path().filename().string();
+    if (name.rfind(stem, 0) != 0) continue;
+    const std::string digits = name.substr(stem.size());
+    if (digits.empty() || digits.size() > 18 || !std::all_of(digits.begin(), digits.end(), [](unsigned char c) { return std::isdigit(c); })) continue;
+    std::error_code ignored;
+    if (fs::exists(it->path() / "Header", ignored)) files.emplace_back(std::stol(digits), (dir / name).string());
+  }
+  std::sort(files.begin(), files.end());
+  return files;
+}
+} // namespace
+
+/**
+ * @brief The plotfile with the largest number among those with the given prefix (tulip.restart = last).
  */
 std::string AmrMultifluidSolver::findLatestPlotfile(const std::string &prefix) {
-  std::string latest_file = "";
-  int max_step = -1;
-
-  if (std::filesystem::exists(".")) {
-    for (const auto &entry : std::filesystem::directory_iterator(".")) {
-      if (entry.is_directory()) {
-        std::string name = entry.path().filename().string();
-        if (name.rfind(prefix, 0) == 0 &&
-            name.find(".old") == std::string::npos) {
-          if (std::filesystem::exists(entry.path() / "Header")) {
-            std::string num_str = name.substr(prefix.length());
-            try {
-              int step = std::stoi(num_str);
-              if (step > max_step) {
-                max_step = step;
-                latest_file = name;
-              }
-            } catch (...) {
-              // ignore non-numeric suffix
-            }
-          }
-        }
-      }
-    }
-  }
-
-  if (latest_file.empty()) {
-    amrex::Abort("findLatestPlotfile: No valid plotfile matching prefix '" +
-                 prefix + "' found.");
-  }
-  return latest_file;
+  const auto files = listPlotfiles(prefix);
+  if (files.empty()) amrex::Abort("Tulip: restart from the last plotfile: there is no plotfile '" + prefix + "<number>' (tulip.plot_file)");
+  return files.back().second;
 }
 
 /**
@@ -969,41 +966,9 @@ void AmrMultifluidSolver::writePlotfile() {
  * @brief Updates plots.visit file for time-series visualization in VisIt / ParaView.
  */
 void AmrMultifluidSolver::updateVisitFile() {
-  namespace fs = std::filesystem;
-  std::vector<std::string> plotfiles;
-  try {
-    for (const auto &entry : fs::directory_iterator(".")) {
-      if (entry.is_directory()) {
-        std::string name = entry.path().filename().string();
-        // Match prefix, exclude .old. or temporary backup directories
-        if (name.rfind(m_plot_file_prefix, 0) == 0 &&
-            name.find(".old.") == std::string::npos) {
-          std::string suffix = name.substr(m_plot_file_prefix.length());
-          if (!suffix.empty() &&
-              std::all_of(suffix.begin(), suffix.end(), ::isdigit)) {
-            if (fs::exists(entry.path() / "Header")) {
-              plotfiles.push_back(name);
-            }
-          }
-        }
-      }
-    }
-  } catch (const std::exception &e) {
-    amrex::Print() << "Warning: updateVisitFile failed: " << e.what() << "\n";
-    return;
-  }
-
-  // Sort plotfiles in natural numerical sequence
-  std::sort(plotfiles.begin(), plotfiles.end());
-
-  // Write sorted header paths to plots.visit
+  // the headers of the plotfiles in the order of their numbers (relative to the run directory, where plots.visit lies)
   std::ofstream visit_file("plots.visit");
-  if (visit_file.is_open()) {
-    for (const auto &pf : plotfiles) {
-      visit_file << pf << "/Header\n";
-    }
-    visit_file.close();
-  }
+  for (const auto &file : listPlotfiles(m_plot_file_prefix)) visit_file << file.second << "/Header\n";
 }
 
 } // namespace Tulip
