@@ -105,7 +105,8 @@ Carbon and oxygen (hhe_carbon_oxygen.chem)
 - Charge transfer: O+ + H <-> O + H+ with the fits of Stancil et al. (1999) as printed by Huang et al. (2023, Table 4), whose
   table exchanges the two reactant labels (the endothermic factor e^(-227/T) belongs to O + H+; Cloudy's fits to the same
   tables agree, see "Checks"); C + H+ <-> C+ + H (Stancil et al. 1998); C2+ + H, O2+ + H (Kingdon & Ferland 1996);
-  C + He+, O + He+ (Glover & Jappsen 2007; Zhao et al. 2004).
+  C + He+, O + He+ (Glover & Jappsen 2007; Zhao et al. 2004). The fits to C+ + H, C + He+ and O + He+ grow without limit above
+  the temperatures of the calculations behind them, so their temperature is clamped: at 10^7, 10^5 and 2 x 10^6 K.
 - Collisions: O-H with b = 4.8 x 10^17 T^0.75 (Zahnle & Kasting 1986); the other neutral pairs with the hard-sphere estimate of
   Banks & Kockarts (1973), as Koskinen et al. (2013b); ions with neutrals by the polarization (Langevin) law, polarizabilities
   of Schwerdtfeger & Nagle (2019).
@@ -176,7 +177,7 @@ Checks
 ------
 
 tools/check_templates.py recomputes every rate coefficient, cross section and cooling coefficient of TULIP's rate tables of the
-files from the original data files (never from the numbers of the .chem files): 57 checks, all passing.
+files from the original data files (never from the numbers of the .chem files): 62 checks, all passing.
 
     What                                                                                        Result
     ------------------------------------------------------------------------------------------  -----------------------------------------------------------------
@@ -185,6 +186,8 @@ files from the original data files (never from the numbers of the .chem files): 
     D-H charge transfer against Savin (2002), Table 1 (his computed rates, 10-2 x 10^5 K)       5.0 % (D + H+), 3.5 % (D+ + H): the accuracy of his fits
     O+ + H against Cloudy's fit to the tables of Stancil et al. (1999)                          2 % (200-30 000 K)
     O + H+, same                                                                                5 % above 3000 K; the two fits differ by up to 10 % at 500-1000 K
+    C + He+, O + He+ against the fits printed by Glover & Jappsen (2007), Table 1               0.12 % (rounding of the printed coefficients), < 10^-7
+    C+ + H, C + He+, O + He+ above the temperatures of their sources                            constant
     line cooling against the CHIANTI collision strengths (not the fits)                         <= 3.8 % (3000-30 000 K)
     cross sections of every absorber in every bin against an independent Python port of phfit2  < 10^-9
 

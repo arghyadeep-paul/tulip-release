@@ -294,8 +294,13 @@ def check_carbon_oxygen(tabs, D, rr, dr, vor, kf_ion, kf_rec, cl_rec, cl_ion):
     w = max(rel(v, cl_ion(10.0 ** (1.0 + 0.05 * i))) for i, v in enumerate(t["CT_OHp"]) if 300 <= 10.0 ** (1.0 + 0.05 * i) <= 3e3)
     print(f"  [INFO] CT_OHp: the fits of Huang et al. (2023) and of Cloudy to the same tables differ by up to {w:.0%} at 300 - 3000 K")
     compare_column(t, "CT_CHp", lambda T: 1.31e-15 * (300.0 / T) ** -0.213, "Stancil et al. (1998) as Koskinen et al. (2013a)", 1e-7)
-    compare_column(t, "CT_CpH", lambda T: 6.30e-17 * (300.0 / T) ** -1.96 * math.exp(-170000.0 / T), "Stancil et al. (1998) as Koskinen et al. (2013a)", 1e-7, 1e3)
-
+    compare_column(t, "CT_CpH", lambda T: 6.30e-17 * (300.0 / T) ** -1.96 * math.exp(-170000.0 / T), "Stancil et al. (1998) as Koskinen et al. (2013a)", 1e-7, 1e3, 1e7)
+    compare_column(t, "CT_CHep", lambda T: 2.77e-19 * T ** 1.597, "Glover & Jappsen (2007) Table 1, reaction 41 above 2000 K", 5e-3, 2e3, 1e5)
+    compare_column(t, "CT_OHep", lambda T: 4.991e-15 * (T / 1e4) ** 0.3794 * math.exp(-T / 1.121e6) + 2.780e-15 * (T / 1e4) ** -0.2163 * math.exp(T / 8.158e5),
+                   "Glover & Jappsen (2007) Table 1, reaction 38 (Zhao et al. 2004)", 1e-7, 10, 2e6)
+    for col, Tmax in (("CT_CpH", 1e7), ("CT_CHep", 1e5), ("CT_OHep", 2e6)):
+        above = [v for i, v in enumerate(t[col]) if 10.0 ** (1.0 + 0.05 * i) >= 0.999 * Tmax]
+        check(rel(max(above), min(above)) < 1e-6, f"{col}: constant above {Tmax:g} K, the end of the range of its source (the fit alone grows without limit)")
 
 
 def check_metals(t, name, with_fe, D, rr, dr, vor, kf_ion, kf_rec):

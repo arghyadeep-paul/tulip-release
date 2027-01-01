@@ -418,10 +418,11 @@ ref         = Stancil et al. (1998, ApJ 502, 1006), as Koskinen et al. (2013a, T
 equation    = Cp + H => C + Hp
 rate        = KOOIJ 6.3e-17 1.96 170000 300
 temperature = pair
+clamp_T     = 10 1e7
 inherit     = Cp=C H=Hp
 heat        = -(I_H - I_C)
 heat_to     = Cp H
-ref         = Stancil et al. (1998), as Koskinen et al. (2013a, Table 1) and Huang et al. (2023, Table 4); endothermic by I_H - I_C
+ref         = Stancil et al. (1998), as Koskinen et al. (2013a, Table 1) and Huang et al. (2023, Table 4); endothermic by I_H - I_C; NUMERICAL: T clamped to 10 - 1e7 K, above 1e7 K the calculation ends and the fit grows as T^1.96 (it begins at 3e4 K; below, the exponential makes the rate negligible)
 
 [reaction CT_CppH]
 equation    = Cpp + H => Cp + Hp + hv
@@ -449,16 +450,18 @@ ref         = Kingdon & Ferland (1996), Table 1 (Cloudy ctrecombdata.dat): O+2, 
 equation    = C + Hep => Cp + He1S + hv
 rate        = KOOIJ 2.5e-15 1.597 0 300
 temperature = pair
+clamp_T     = 10 1e5
 inherit     = C=Cp Hep=He1S
 heat        = I_He - I_C - E_Cp2D
-ref         = Glover & Jappsen (2007, ApJ 666, 1), the direct transfer of Kimura et al. (1993, ApJ 417, 812), as Koskinen et al. (2013a, Table 1) and Huang et al. (2023, Table 4); product C+(2D) (Kimura et al. 1993; Babb & McLaughlin 2017, J. Phys. B 50, 044003): heat = the energy defect of that channel
+ref         = Glover & Jappsen (2007, ApJ 666, 1), Table 1, reaction 41: their fit above 2000 K to the direct transfer of Kimura et al. (1993, ApJ 417, 812), as Koskinen et al. (2013a, Table 1) and Huang et al. (2023, Table 4); product C+(2D) (Kimura et al. 1993; Babb & McLaughlin 2017, J. Phys. B 50, 044003): heat = the energy defect of that channel; NUMERICAL: T clamped to 10 - 1e5 K, where the fit gives 2.7e-11 cm^3 s^-1, the rate of the cross section 1e-17 cm^2 at 10 eV (Kimura et al. 1993, in Babb & McLaughlin 2017); above, it would grow without limit
 
 [reaction CT_OHep]
 equation    = O + Hep => Op + He1S + hv
-rate        = PARSER 4.99e-15*(T/1e4)^0.379 + 2.78e-15*(T/1e4)^(-0.216)*exp((T/1e4)/81.97)
+rate        = PARSER 4.991e-15*(T/1e4)^0.3794*exp(-T/1.121e6) + 2.780e-15*(T/1e4)^(-0.2163)*exp(T/8.158e5)
 temperature = pair
+clamp_T     = 10 2e6
 inherit     = O=Op Hep=He1S
-ref         = Zhao et al. (2004, ApJ 615, 1063), as Huang et al. (2023, Table 4): radiative charge transfer into O+(4S) dominates, the energy leaves as its photon
+ref         = Zhao et al. (2004, ApJ 615, 1063), fit as in Glover & Jappsen (2007), Table 1, reaction 38: radiative charge transfer into O+(4S) dominates, the energy leaves as its photon; NUMERICAL: T clamped to 10 - 2e6 K, the range of the calculation (the second exponential of the fit grows without limit above it)
 
 [reaction]
 equation = C + hv => Cp + e-
