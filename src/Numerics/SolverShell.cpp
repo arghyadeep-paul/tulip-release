@@ -61,6 +61,7 @@ void AmrMultifluidSolver::createShell() {
   amrex::ParmParse pp_shell("shell");
   if (pp_shell.contains("r_interface") || pp_shell.contains("alone")) amrex::Abort("Tulip: the spherical shell ([shell]) needs a 3D build (DIM = 3)");
 }
+void AmrMultifluidSolver::shellBoundaryHooks(bool &, bool &) {}
 void AmrMultifluidSolver::initShell(const std::string &) {}
 void AmrMultifluidSolver::evolveShellAlone(Real, int) {}
 void AmrMultifluidSolver::coupleShell(Real, Real) {}
@@ -547,17 +548,51 @@ int AmrMultifluidSolver::advanceShellTo(Real t_end) {
 // Set-up
 // =====================================================================================================================
 
-void AmrMultifluidSolver::createShell() {
+namespace {
+/// Whether the deck switches the shell on
+bool shellRequested() {
   amrex::ParmParse pp_shell("shell");
-  if (!pp_shell.contains("r_interface") && !pp_shell.contains("alone")) return;
+  return pp_shell.contains("r_interface") || pp_shell.contains("alone");
+}
+
+/// Types of the inner and of the outer boundary of the shell (shell.inner_bc, shell.outer_bc)
+std::array<AmrMultifluidSolver::BoundaryType, 2> shellBoundaryTypes() {
+  using BC = AmrMultifluidSolver::BoundaryType;
+  amrex::ParmParse pp_shell("shell");
+  int alone = 0;
+  pp_shell.query("alone", alone);
+  std::string inner = "body", outer = alone ? "zero_gradient" : "external";
+  pp_shell.query("inner_bc", inner);
+  pp_shell.query("outer_bc", outer);
+  auto parse = [](std::string s, bool is_inner) {
+    for (auto &c : s) c = std::tolower(c);
+    if (s == "body" || s == "body_flow" || s == "external") {
+      if (is_inner == (s == "external")) amrex::Abort("Tulip: shell.inner_bc / shell.outer_bc: '" + s + "' is not possible on this side");
+      return s == "body" ? BC::Body : s == "body_flow" ? BC::BodyFlow : BC::External;
+    }
+    const BC t = AmrMultifluidSolver::parseBoundaryType(s);
+    if (t == BC::Periodic || t == BC::Absorbing) amrex::Abort("Tulip: a boundary of the shell cannot be " + s);
+    return t;
+  };
+  return {parse(inner, true), parse(outer, false)};
+}
+} // namespace
+
+void AmrMultifluidSolver::shellBoundaryHooks(bool &userdef, bool &body) {
+  if (!shellRequested()) return;
+  const auto bc = shellBoundaryTypes();
+  for (const BoundaryType t : bc) userdef = userdef || t == BoundaryType::UserDef || t == BoundaryType::OpenInflow;
+  body = (bc[0] == BoundaryType::Body || bc[0] == BoundaryType::BodyFlow);
+}
+
+void AmrMultifluidSolver::createShell() {
+  if (!shellRequested()) return;
+  amrex::ParmParse pp_shell("shell");
   int nr = 0, n = 16, max_a = 16, alone = 0, correct = 1, wb = 1;
   Real r_min = 0.0, r_max = 0.0, stretch = 1.0, cfl = m_cfl;
-  std::string inner = "body", outer = "external";
   pp_shell.get("nr", nr); pp_shell.get("r_min", r_min); pp_shell.get("r_max", r_max);
   pp_shell.query("n", n); pp_shell.query("stretch", stretch); pp_shell.query("max_grid_a", max_a); pp_shell.query("cfl", cfl);
-  pp_shell.query("alone", alone); pp_shell.query("inner_bc", inner);
-  if (alone) outer = "zero_gradient";
-  pp_shell.query("outer_bc", outer);
+  pp_shell.query("alone", alone);
   pp_shell.query("flux_correction", correct); pp_shell.query("well_balanced", wb); pp_shell.query("monitor_int", m_shell_monitor);
   m_coupling.interface_level = maxLevel();
   pp_shell.query("interface_level", m_coupling.interface_level);
@@ -583,18 +618,9 @@ void AmrMultifluidSolver::createShell() {
   AmrMultifluidSolver &S = *m_shell;
   S.m_cfl = cfl;
   S.m_shell_well_balanced = (wb != 0);
-  auto parse = [](std::string s, bool is_inner) {
-    for (auto &c : s) c = std::tolower(c);
-    if (s == "body" || s == "body_flow" || s == "external") {
-      if (is_inner == (s == "external")) amrex::Abort("Tulip: shell.inner_bc / shell.outer_bc: '" + s + "' is not possible on this side");
-      return s == "body" ? BoundaryType::Body : s == "body_flow" ? BoundaryType::BodyFlow : BoundaryType::External;
-    }
-    const BoundaryType t = parseBoundaryType(s);
-    if (t == BoundaryType::Periodic || t == BoundaryType::Absorbing) amrex::Abort("Tulip: a boundary of the shell cannot be " + s);
-    return t;
-  };
-  S.m_bc_type[0][0] = parse(inner, true);
-  S.m_bc_type[0][1] = parse(outer, false);
+  const auto bc = shellBoundaryTypes();
+  S.m_bc_type[0][0] = bc[0];
+  S.m_bc_type[0][1] = bc[1];
   if (m_shell_alone && S.m_bc_type[0][1] == BoundaryType::External) amrex::Abort("Tulip: shell.alone = 1 needs an outer_bc other than external");
   S.SetBoxArray(0, ba);
   S.SetDistributionMap(0, dm);

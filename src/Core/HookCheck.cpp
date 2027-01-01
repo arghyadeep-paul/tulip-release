@@ -64,7 +64,7 @@ void checkProblemHooks(const PhysicsConfig& config, const SpeciesRegistry& regis
 
     if (!ctx.restarting) need(Hook::InitCell, "always (initial state)");
     if (ctx.userdef_boundary) need(Hook::UserBoundary, "a boundary of type userdef / open_inflow");
-    if (config.has_obstacle) need(Hook::Obstacle, "has_obstacle");
+    if (config.has_obstacle || ctx.shell_body) need(Hook::Obstacle, config.has_obstacle ? "has_obstacle" : "shell.inner_bc = body / body_flow");
     if (config.enable_background_field) need(Hook::BackgroundField, "enable_background_field");
     // the hooks that the engines declare (EngineRegistry.H)
     for (const std::string& id : config.enabledEngines()) {

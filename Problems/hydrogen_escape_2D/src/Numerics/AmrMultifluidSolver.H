@@ -140,8 +140,11 @@ public:
     /// ambipolarRate on the shell
     void ambipolarRateShell(Real time, const amrex::MultiFab& acoef, amrex::MultiFab& rate) const;
 
-    /// Reads the keys shell.* and creates the shell solver if shell.nr is given
+    /// Reads the keys shell.* and creates the shell solver if shell.r_interface or shell.alone is given
     void createShell();
+    /// Hooks that the boundaries shell.inner_bc and shell.outer_bc need: sets userdef if one of them takes its state from
+    /// ProblemUserBoundary, body if the inner one takes it from ProblemObstacle
+    static void shellBoundaryHooks(bool& userdef, bool& body);
     /// State of the shell at the start of the run, or from the restart file; exchange of the boundary states
     void initShell(const std::string& restart_file);
     /// The shell advances alone (shell.alone)

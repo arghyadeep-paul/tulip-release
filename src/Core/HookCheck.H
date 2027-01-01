@@ -10,7 +10,8 @@ namespace Tulip {
 /// What checkProblemHooks needs to know about the run besides PhysicsConfig
 struct HookContext {
     bool restarting{false};          ///< the run starts from a plotfile (ProblemInitCell is not needed)
-    bool userdef_boundary{false};    ///< some face has the boundary type userdef / open_inflow
+    bool userdef_boundary{false};    ///< some face, or a radial boundary of the shell, has the boundary type userdef / open_inflow
+    bool shell_body{false};          ///< the shell takes its inner boundary from the body (shell.inner_bc = body / body_flow)
     bool absorbing{false};           ///< the absorbing layer is active
     bool electrons_evolved{false};
     bool equal_e_i_temp{false};

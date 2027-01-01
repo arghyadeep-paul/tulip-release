@@ -315,6 +315,7 @@ void AmrMultifluidSolver::setup() {
         }
       }
     }
+    if (!m_is_shell) shellBoundaryHooks(hctx.userdef_boundary, hctx.shell_body);   // the radial boundaries of the shell (createShell, below)
     hctx.absorbing = m_has_absorbing_boundary;
     hctx.electrons_evolved = m_electrons_evolved;
     hctx.equal_e_i_temp = (m_physics_config.electron_model == ElectronModel::EqualTemperature);
