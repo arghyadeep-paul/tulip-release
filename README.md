@@ -148,11 +148,11 @@ This set-up is not in the repository yet; it will be released shortly.
 ### The spherical shell
 
 Close to the planet, the density of an atmosphere drops very quickly with height, often within a hundredth of the planet's radius or
-less. A simulation needs very small cells to follow this. On a Cartesian grid, cells that are small in height are also small
-sideways, so it takes a huge number of them to cover the whole planet, and a 3D run can spend most of its time on this thin layer.
-Sideways, though, the atmosphere changes slowly, and such small cells are not needed there. TULIP can therefore use a separate
-spherical grid close to the planet, with cells that are thin in height and wide along the surface. The Cartesian grid takes over
-higher up, where larger cells are good enough.
+less. A simulation needs very small cells to follow this. On a Cartesian grid, cells that are small in height are also small along
+latitude and longitude, so it takes a huge number of them to cover the whole planet, and a 3D run can spend most of its time on this
+thin layer. Along latitude and longitude, though, the atmosphere changes slowly, and such small cells are not needed. TULIP can
+therefore use a separate spherical grid close to the planet, with cells that are thin in height and wide along latitude and
+longitude. The Cartesian grid takes over higher up, where larger cells are good enough.
 
 ![The spherical shell inside the adaptive Cartesian grid, in four panels that zoom in on the base](docs/images/spherical_shell_grid.png)
 
