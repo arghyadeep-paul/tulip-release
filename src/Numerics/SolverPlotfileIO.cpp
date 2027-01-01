@@ -60,15 +60,45 @@ std::vector<std::pair<long, std::string>> listPlotfiles(const std::string &prefi
   std::sort(files.begin(), files.end());
   return files;
 }
+
+/// Simulation time of a plotfile, from its Header (format, number of variables, their names, dimensions, time); -1 if it cannot be read
+Real plotfileTime(const std::string &name) {
+  std::ifstream is(name + "/Header");
+  std::string line;
+  int ncomp = 0, dim = 0;
+  Real time = -1.0;
+  std::getline(is, line);
+  is >> ncomp;
+  std::getline(is, line);
+  for (int n = 0; n < ncomp; ++n) std::getline(is, line);
+  return (is >> dim >> time) ? time : Real(-1.0);
+}
 } // namespace
 
 /**
- * @brief The plotfile with the largest number among those with the given prefix (tulip.restart = last).
+ * @brief The plotfile with the largest simulation time among those with the given prefix (tulip.restart = last). Not the one with the
+ * largest number: in the time-interval mode the number counts the output intervals, so a run continued with a larger interval (the
+ * default interval follows stop_time) writes later states under smaller numbers than the files it started from. Rank 0 looks at the
+ * files and tells the others.
  */
 std::string AmrMultifluidSolver::findLatestPlotfile(const std::string &prefix) {
-  const auto files = listPlotfiles(prefix);
-  if (files.empty()) amrex::Abort("Tulip: restart from the last plotfile: there is no plotfile '" + prefix + "<number>' (tulip.plot_file)");
-  return files.back().second;
+  std::string latest;
+  if (amrex::ParallelDescriptor::IOProcessor()) {
+    Real latest_time = -1.0;
+    for (const auto &file : listPlotfiles(prefix)) {   // ascending numbers: of two files of the same time the one with the larger number
+      const Real time = plotfileTime(file.second);
+      if (time >= 0.0 && time >= latest_time) {
+        latest_time = time;
+        latest = file.second;
+      }
+    }
+  }
+  int length = static_cast<int>(latest.size());
+  amrex::ParallelDescriptor::Bcast(&length, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+  latest.resize(length);
+  if (length > 0) amrex::ParallelDescriptor::Bcast(latest.data(), length, amrex::ParallelDescriptor::IOProcessorNumber());
+  if (latest.empty()) amrex::Abort("Tulip: restart from the last plotfile: there is no plotfile '" + prefix + "<number>' (tulip.plot_file)");
+  return latest;
 }
 
 /**

@@ -186,7 +186,7 @@ public:
     /// Restores full simulation AMR hierarchy and conserved states from an existing plotfile directory.
     void restart(const std::string& restart_file);
 
-    /// The plotfile with the largest number among those with the given prefix (which may contain a directory)
+    /// The plotfile with the largest simulation time among those with the given prefix (which may contain a directory)
     static std::string findLatestPlotfile(const std::string& prefix);
 
     /**

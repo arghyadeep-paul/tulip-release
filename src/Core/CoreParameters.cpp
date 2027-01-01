@@ -26,7 +26,7 @@ void registerCoreParameters(ParameterSet& p) {
     p.declareString("tulip.warnings_file", "",
                     "file of the [TULIP WARNING] lines (positivity repairs, PLM fallbacks, explicit relative forces), appended; "
                     "empty: the standard output");
-    p.declareString("tulip.restart", "", "plotfile to restart from: a directory, or last / latest / auto for the newest one");
+    p.declareString("tulip.restart", "", "plotfile to restart from: a directory, or last / latest / auto for the one with the largest time");
     p.declareBool("tulip.restart_embed", false,
                   "restart onto a larger domain: level 0 of the plotfile becomes the level of the deck with its cell size (a coarser "
                   "level 0 of the deck holds the added domain); the added cells take the state of the nearest cell of the plotfile");
