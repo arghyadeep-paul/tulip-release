@@ -155,7 +155,7 @@ cells are sufficient.
 
 ![The spherical shell inside the adaptive Cartesian grid, in four panels that zoom in on the base](docs/images/spherical_shell_grid.png)
 
-*The two grids around a hypothetical planet, in a plane through its centre. (a) The adaptive Cartesian grid (blue) and the shell
+*Schematic of the two grids around a planet, in a plane through its centre. (a) The adaptive Cartesian grid (blue) and the shell
 (orange) around the planet. (b) One quarter of the shell. (c) The region where the grids overlap. (d) The base of the atmosphere,
 where the scale height is 1/238 of the planetary radius ($R_p$): the smallest Cartesian cell would span seven scale heights.*
 
