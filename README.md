@@ -140,10 +140,38 @@ This set-up is not in the repository yet; it will be released shortly.
 - 1D, 2D and 3D builds. Adaptive mesh refinement, with time subcycling and conservative refluxing (Berger and Colella), or one common
   time step for all levels (`tulip.subcycling = 0`).
 - Spherical shell (3D, optional): the thin base of an atmosphere is solved on a cubed-sphere grid with fine radial and wide angular
-  cells, coupled in both directions to the Cartesian grid above it, radiation included (user guide, chapter "The Spherical Shell").
+  cells, coupled in both directions to the Cartesian grid above it, radiation included ([see below](#the-spherical-shell)).
 - Positivity: the only repair of the state is that of a negative density or a non-positive pressure, after which the species
   receives the temperature of the other species of its cell; nothing is capped.
 - MPI parallelism. Optional GPU builds go through AMReX (CUDA, HIP, SYCL); see the user guide for what currently runs on GPUs. This will be extended later.
+
+### The spherical shell
+
+The base of a planetary atmosphere is thin: its scale height can be a hundredth of the planetary radius or less. Cartesian cells
+that resolve it are small in all three directions and cover the whole surface of the planet, so this layer often takes most of the
+computing time of a 3D run. But the atmosphere varies quickly only along the radius. TULIP can therefore solve the base on a second,
+spherical grid, whose cells are thin along the radius and wide along the surface. The Cartesian grid starts higher up, where larger
+cells are sufficient.
+
+![The spherical shell inside the adaptive Cartesian grid, in four panels that zoom in on the base](docs/images/spherical_shell_grid.png)
+
+*The two grids around a hypothetical planet, in a plane through its centre. (a) The adaptive Cartesian grid (blue) and the shell
+(orange) around the planet. (b) One quarter of the shell. (c) The region where the grids overlap. (d) The base of the atmosphere,
+where the scale height is 1/238 of the planetary radius ($R_p$): the smallest Cartesian cell would span seven scale heights.*
+
+The two grids meet at the interface, the black line in (c). The Cartesian cells below it (light blue) take the solution of the shell,
+and the outermost cells of the shell (light orange) take the Cartesian solution, so information passes in both directions. Mass,
+momentum and energy are conserved across the interface. The shell is a cubed sphere, made of six equal panels, and has no poles where
+the cells would become narrow. It runs the same physics as the Cartesian grid: all species, collisions, chemistry, radiation and the
+magnetic field.
+
+The interface can lie at any radius inside the domain. It belongs where the Cartesian cells resolve the gas, with about four cells
+per scale height, and below structures such as a bow shock, which the adaptive grid follows better.
+
+To use the shell, add a `[shell]` section to the deck; the problem files stay as they are. In the example
+[`Problems/shell_wind`](Problems/shell_wind), the magnetized wind of a planet, the run with the shell is 3.7 times faster than the
+one on the Cartesian grid alone, and the mass-loss rates agree within 2 %. The user guide explains how to choose the grid (chapter
+"The Spherical Shell").
 
 ## Installation
 

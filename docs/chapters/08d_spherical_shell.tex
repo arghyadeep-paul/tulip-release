@@ -35,6 +35,8 @@ The key \key{shell.r\_interface} couples the two grids. Without it (and without 
 \end{itemize}
 The shell takes over the region that needs fine cells. The Cartesian grid should start only where its cells are sufficient: put the interface where the scale height has grown to about four Cartesian cells. If a dense front moves outwards during the run, put the interface above the radius that it reaches, or refine the Cartesian grid there. Cells that are too large above the interface give the same error with and without the shell (Section~\ref{sec:shell_example}). The higher the interface lies, the larger the Cartesian cells can be, but the shell becomes thicker and its angular cells wider.
 
+The shell may reach any radius inside the domain. The limit in practice is the structure of the flow along the surface. All radii have the same number of columns, so an angular cell of $n=24$ is 0.1 wide at $r=1.5$ and 0.4 at $r=6$. This is sufficient for a smooth atmosphere or wind. A bow shock, a magnetopause, a thin current sheet or a tail needs a larger \key{shell.n}, or should be left to the Cartesian grid, which can be refined locally. Section~\ref{sec:shell_example} compares three radii of the interface.
+
 \paragraph{Choosing the cells.} With a first radial cell $\Delta r_1$ and the ratio $q=$~\key{shell.stretch}, the $n_r$ radial cells span
 \begin{equation}
 r_{\max}-r_{\min}=\Delta r_1\,\frac{q^{\,n_r}-1}{q-1}.
@@ -131,6 +133,22 @@ Shell, Cartesian cells of 1/8 at the interface & 0.0743 & 0.0678 & 36 \\
 With the shell, the example runs 3.7 times faster. Without the field, both grids are within 1\,\% of the exact rate. With the dipole, the rates differ by 1.7\,\%.
 
 The last row shows what happens when the Cartesian cells are too large. The scale height at the interface then has only two cells. The run is ten times faster than the Cartesian one, but with the dipole its mass-loss rate is 4\,\% lower. The missing resolution is in the Cartesian grid, not in the shell.
+
+\paragraph{The interface at larger radii.} The same wind was computed with the interface at $r=3$ and $r=6$, which is beyond the sonic radius of 5.3. The domain ends at 8. The first radial cell stays at about 1/32 and the outermost one is as large as the Cartesian cells at the interface. The shell has $n=24$ in all runs. The mass-loss rate is measured as in the table above.
+\begin{center}
+\small
+\begin{tabular}{lccccc}
+\toprule
+ & & & & \multicolumn{2}{c}{Mass-loss rate} \\
+$r_{\rm interface}$ & $r_{\max}$ & $n_r$ & Finest Cartesian cells & no field & dipole \\
+\midrule
+1.5 & 1.8125 & 16 & 1/16 & 0.0738 & 0.0697 \\
+3 & 3.5 & 38 & 1/8 & 0.0736 & 0.0693 \\
+6 & 6.75 & 56 & 1/4 & 0.0736 & 0.0691 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Without the field, all three rates are within 0.3\,\% of the exact one. With the dipole, the rate falls by 0.9\,\% between the first and the last row. The wider angular cells at large radii may be the reason, but this was not tested.
 
 \paragraph{How much time the shell saves.} The gain depends on how many Cartesian levels the shell replaces, which follows from how much the scale height grows between the base and the interface. In this example it grows by a factor of 2.3, and the shell replaces one level. In a planetary atmosphere that is heated from about $10^3$ to $10^4$~K it grows more, and more levels can be left out. Each further level at the base costs the Cartesian grid more than it costs the shell, which needs only more radial cells and shorter steps. The gain should therefore be larger, but it has not been measured for more than one level.
 
