@@ -100,6 +100,19 @@ struct GhostToConserved {
     });
   }
 };
+
+/**
+ * @brief Index along direction d of the cell that a ghost cell behind a face of another direction copies from: its own index, and behind
+ *        a non-periodic face of d the last cell of the domain. The cell it copies from may lie beyond the edge of the box: the ghost
+ *        cells inside the domain and behind the periodic faces are filled before the physical boundaries. The tangential derivatives of
+ *        the ambipolar terms (ambipolarRate) read these ghost cells, so they must not depend on how the grid is cut into boxes.
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+int tangentialIndex(int i, int d, const amrex::IntVect &dom_lo, const amrex::IntVect &dom_hi,
+                    const amrex::GpuArray<int, AMREX_SPACEDIM> &per) {
+  if (d >= AMREX_SPACEDIM || per[d]) return i;
+  return amrex::max(dom_lo[d], amrex::min(i, dom_hi[d]));
+}
 } // namespace
 
 /**
@@ -457,6 +470,7 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
   const auto dom_lo = domain.smallEnd();
   const auto dom_hi = domain.bigEnd();
   const auto is_per = geom[lev].isPeriodic();
+  const auto per = geom[lev].isPeriodicArray();
   const auto dx = geom[lev].CellSizeArray();
   const auto prob_lo = geom[lev].ProbLoArray();
   const CellMetric mt = cellMetric(lev);
@@ -479,7 +493,6 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
 
     for (amrex::MFIter mfi(mf); mfi.isValid(); ++mfi) {
       const auto &bx = mfi.fabbox();
-      const auto &vbx = mfi.validbox();
       auto arr = mf.array(mfi);
       // species ghost cells (filled before the field) for the inflow test of the field on an open_inflow face
       SpeciesConsArrays sp_arr{};
@@ -497,18 +510,10 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
 
           amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
             int idx[3] = {i, j, k};
-            // Clamp coordinates to nearest valid interior cell
-            int ic = std::clamp(i, vbx.smallEnd(0), vbx.bigEnd(0));
-            #if (AMREX_SPACEDIM >= 2)
-            int jc = std::clamp(j, vbx.smallEnd(1), vbx.bigEnd(1));
-#else
-            int jc = j;
-#endif
-#if (AMREX_SPACEDIM == 3)
-            int kc = std::clamp(k, vbx.smallEnd(2), vbx.bigEnd(2));
-#else
-            int kc = k;
-#endif
+            // Indices along the face (tangentialIndex)
+            const int ic = tangentialIndex(i, 0, dom_lo, dom_hi, per);
+            const int jc = tangentialIndex(j, 1, dom_lo, dom_hi, per);
+            const int kc = tangentialIndex(k, 2, dom_lo, dom_hi, per);
 
             // Case A: Lower boundary ghost cell in dimension idim
             if (idx[idim] < ilo) {
@@ -765,7 +770,6 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
     }
     for (amrex::MFIter mfi(ee_mf); mfi.isValid(); ++mfi) {
       const auto &bx = mfi.fabbox();
-      const auto &vbx = mfi.validbox();
       auto arr = ee_mf.array(mfi);
       auto mag_arr = m_state.magneticField(lev).const_array(mfi);
       amrex::GpuArray<amrex::Array4<const Real>, kMaxSpecies> cons_ptrs{};
@@ -778,17 +782,9 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
           BoundaryType bc_hi = m_bc_type[idim][1];
           amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
             int idx[3] = {i, j, k};
-            int ic = std::clamp(i, vbx.smallEnd(0), vbx.bigEnd(0));
-            #if (AMREX_SPACEDIM >= 2)
-            int jc = std::clamp(j, vbx.smallEnd(1), vbx.bigEnd(1));
-#else
-            int jc = j;
-#endif
-#if (AMREX_SPACEDIM == 3)
-            int kc = std::clamp(k, vbx.smallEnd(2), vbx.bigEnd(2));
-#else
-            int kc = k;
-#endif
+            const int ic = tangentialIndex(i, 0, dom_lo, dom_hi, per);
+            const int jc = tangentialIndex(j, 1, dom_lo, dom_hi, per);
+            const int kc = tangentialIndex(k, 2, dom_lo, dom_hi, per);
             const bool lo = (idx[idim] < ilo);
             const bool hi = (idx[idim] > ihi);
             if (!lo && !hi) return;
