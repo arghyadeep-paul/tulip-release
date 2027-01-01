@@ -33,7 +33,7 @@ The key \key{shell.r\_interface} couples the two grids. Without it (and without 
     \item The shell extends at least $\sqrt3$ Cartesian cells beyond the interface, because its outer ghost cells are interpolated from Cartesian cells above the interface. The whole shell lies inside the domain.
     \item With photoionization, the light enters the domain in front of the shell: $x_{\min}<-r_{\max}$.
 \end{itemize}
-Put the interface where the scale height has grown to about four Cartesian cells. With fewer, the Cartesian grid does not resolve the gas that leaves the shell, and the mass-loss rate changes (Section~\ref{sec:shell_example} gives an example). The higher the interface lies, the larger the Cartesian cells can be, but the shell becomes thicker and its angular cells wider.
+The shell takes over the region that needs fine cells. The Cartesian grid should start only where its cells are sufficient: put the interface where the scale height has grown to about four Cartesian cells. If a dense front moves outwards during the run, put the interface above the radius that it reaches, or refine the Cartesian grid there. Cells that are too large above the interface give the same error with and without the shell (Section~\ref{sec:shell_example}). The higher the interface lies, the larger the Cartesian cells can be, but the shell becomes thicker and its angular cells wider.
 
 \paragraph{Choosing the cells.} With a first radial cell $\Delta r_1$ and the ratio $q=$~\key{shell.stretch}, the $n_r$ radial cells span
 \begin{equation}
@@ -151,7 +151,22 @@ base & interface & $[R_{\rm p}]$ & cells & cells & replaced \\
 \end{center}
 These are estimates, not measured runs, and the time gained is smaller than the ratio of the cells when the rest of the domain dominates. If the shell replaces no level, it saves almost nothing. The rest of the domain costs the same with and without the shell.
 
-\paragraph{With chemistry and radiation.} A second test used a hypothetical planet with six species of hydrogen and helium, their chemistry, ray-traced stellar light, tides and the Coriolis force. A dense front expands from the base through the interface. With the same Cartesian cells beyond the interface (1/16), the mean densities of hydrogen in thin layers differ by less than 5\,\% between the runs with and without the shell while the front passes. Behind it, the species that are rare there (protons and metastable helium) differ by up to 15\,\%. Ahead of it, all species agree to 0.1\,\%. With cells of 1/8, which give the scale height behind the front one to two cells, the difference reaches 25\,\% at the front. The base of this planet needs no finer cells than the interface, so at equal resolution the shell saves only about a tenth of the time.
+\paragraph{With chemistry and radiation.} A second test used a hypothetical planet with six species of hydrogen and helium, their chemistry, ray-traced stellar light, tides and the Coriolis force. A dense front expands from the base and reaches $r\approx2.1$ at $t=0.5$. The reference is a Cartesian grid with cells of 1/16 up to $r=2$. The table compares the mean density of hydrogen in two layers at the front, and the computing time up to $t=0.5$ on 8 cores.
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+ & \multicolumn{2}{c}{Hydrogen density against the reference} & Seconds \\
+ & $1.9<r<2.05$ & $2.05<r<2.2$ & \\
+\midrule
+Reference: Cartesian cells of 1/16 & -- & -- & 4238 \\
+Shell up to $r=2.25$, Cartesian cells of 1/8 above & $+2.0$\,\% & $+2.4$\,\% & 2231 \\
+Shell up to $r=1.5$, Cartesian cells of 1/8 above & $+24.5$\,\% & $+21.4$\,\% & -- \\
+No shell, cells of 1/16 up to $r\approx1.5$, 1/8 above & $+23.1$\,\% & $+20.6$\,\% & 995 \\
+\bottomrule
+\end{tabular}
+\end{center}
+With the interface above the front, the shell follows the front and the result agrees with the reference, in about half the time. With the interface at 1.5, the front passes into cells of 1/8 that are too large for it. The run without the shell but with the same cells above 1.5 has the same error, so the error comes from these cells and not from the coupling. Protons and metastable helium agree within 8\,\% for $r>1.75$ in the run with the shell up to 2.25. Closer in, where they are less than $10^{-4}$ of the hydrogen, they differ by more.
 
 \section{Limits}
 \begin{itemize}
