@@ -3,23 +3,20 @@
 
 /**
  * @file AbsorbingLayerSource.H
- * @brief Universal, unconditionally stable absorbing sponge/buffer layer source term.
+ * @brief Absorbing (sponge) layer along a boundary of the domain: damps the solution towards a target state U_ref.
  *
- * Smoothly damps perturbations towards an unperturbed target reference state:
- *   S_s = - R(d, dt) * (U_s - U_{s, ref})
+ *   dU/dt = -nu(d) (U - U_ref),   nu(d) = nu_max (1 - d/L)^p   for a distance d < L from the boundary
  *
- * Key Mathematical & Physical Properties:
- * 1. Smooth C^1 Ramp:
- *    nu(d) = nu_max * (1 - d/L)^p (p=2 by default for C^1 smooth onset at d=L, nu=0, nu'=0).
- * 2. Unconditional Stability via Operator Exponential Relaxation:
- *    R(d, dt) = (1 - exp(-nu(d) * dt)) / dt
- *    Guarantees U^{n+1} = U_{ref} + (U^n - U_{ref}) * exp(-nu * dt).
- *    Factor exp(-nu * dt) is strictly in (0, 1] for all nu >= 0 and dt > 0,
- *    preventing numerical oscillations, overshoot, and CFL stiffness constraints.
- * 3. Exact Inflow Preservation:
- *    For unperturbed incoming plasma (e.g. supersonic stellar wind with transverse v_y < 0),
- *    U == U_ref, so S_s == 0 identically. The inflow passes through the sponge layer
- *    without drag, distortion, or artificial reflection.
+ * 1. Smooth ramp: with p = 2 (default) nu and its slope are zero at the inner edge d = L of the layer.
+ * 2. Exact solution, in a step of its own. The layer is not one of the explicit sources of the Runge-Kutta stages: the solver applies it over
+ *    dt/2 before and over dt/2 after the fluid step (AmrMultifluidSolver::applyAbsorbingLayer, Strang splitting),
+ *      U -> U_ref + (U - U_ref) exp(-nu dt_sub),   dt_sub = dt/2,
+ *    so that the deviation from the target decays by exp(-nu dt) in a step. This class gives the rates
+ *      S = -R (U - U_ref),   R = (1 - exp(-nu dt_sub)) / dt_sub,
+ *    for which U + dt_sub S is that solution. The factor lies in (0, 1] for every nu >= 0 and dt_sub > 0: no overshoot, no limit on
+ *    the time step. (As a source of the two Runge-Kutta stages the same rate would multiply the deviation by (1 + exp(-2 nu dt)) / 2,
+ *    never by less than 1/2.)
+ * 3. A state equal to the target is not changed (S = 0), so an inflow equal to the target crosses the layer undisturbed.
  * 4. Field: the evolved field B1 and psi relax at the same rate R toward the magnetic state that ProblemAbsorbingTarget returns
  *    for the first species it absorbs (a problem fills the same `mag` for every species), if a charged species exists. The
  *    relaxation is a linear combination of two fields with a position-dependent weight, so it is not divergence-free inside the
@@ -61,7 +58,7 @@ struct AbsorbingConfig {
 
 /**
  * @class AbsorbingLayerSource
- * @brief Non-stiff spatial source term implementing the absorbing sponge layer.
+ * @brief Rates of the absorbing layer; applied by AmrMultifluidSolver::applyAbsorbingLayer, not by the SourceManager.
  */
 class AbsorbingLayerSource : public SourceTerm {
 public:
@@ -87,20 +84,8 @@ public:
         }
     }
 
-    /**
-     * @brief Evaluates spatial relaxation source S_s = -R * (U_s - U_{s, ref}) at coordinate (x, y, z).
-     *
-     * Fully symmetric and dimensionally safe for all faces in 2D (x, y) and 3D (x, y, z).
-     */
-    void computeSpatial(const SpeciesRegistry& registry,
-                        const Real* species_rho,
-                        const Vector3* species_vel,
-                        const Real* species_pressure,
-                        const MagneticState& mag_state,
-                        MultifluidSource& source,
-                        Real x, Real y, Real z,
-                        Real time, Real dt) const override {
-        amrex::ignore_unused(time);
+    /// Damping rate nu(x, y, z): zero outside the layers; where several layers overlap, the strongest one counts
+    Real dampingRate(Real x, Real y, Real z) const {
         Real coords[3] = {x, y, z};
         Real max_xi = static_cast<Real>(0.0);
 
@@ -131,26 +116,37 @@ public:
                 }
             }
         }
+        if (max_xi <= static_cast<Real>(0.0)) return static_cast<Real>(0.0);
 
-        // Return immediately if cell is outside all active absorbing layers
-        if (max_xi <= static_cast<Real>(0.0)) return;
-
-        // Smooth polynomial ramp nu(d) = nu_max * xi^p
+        // Smooth polynomial ramp nu(d) = nu_max * xi^p, xi = 1 - d/L
         Real nu = m_config.damping_rate;
         if (m_config.ramp_order == 1) {
             nu *= max_xi;
         } else if (m_config.ramp_order == 2) {
-            nu *= (max_xi * max_xi); // C^1 smooth onset at sponge layer interface (nu=0, nu'=0)
+            nu *= (max_xi * max_xi); // C^1 smooth onset at the inner edge of the layer (nu=0, nu'=0)
         } else {
             nu *= std::pow(max_xi, static_cast<Real>(m_config.ramp_order));
         }
+        return nu;
+    }
 
-        // Unconditionally stable operator exponential relaxation rate:
-        // R(nu, dt) = (1 - exp(-nu * dt)) / dt
-        // Guarantees update U^{n+1} = U_{ref} + (U^n - U_{ref}) * exp(-nu * dt)
-        // Since exp(-nu * dt) in (0, 1], state never overshoots or destabilizes for any dt > 0.
-        // (1 - exp(-nu dt)) / dt, accurate for any nu dt (expm1); dt > 0 and nu >= 0 here
-        const Real R = (dt > static_cast<Real>(0.0) && nu > static_cast<Real>(0.0)) ? -std::expm1(-nu * dt) / dt : nu;
+    /**
+     * @brief Relaxation rates S_s = -R * (U_s - U_{s, ref}) at (x, y, z) over a step dt: U + dt * S is the exact solution of
+     *        dU/dt = -nu (U - U_ref).
+     */
+    void computeSpatial(const SpeciesRegistry& registry,
+                        const Real* species_rho,
+                        const Vector3* species_vel,
+                        const Real* species_pressure,
+                        const MagneticState& mag_state,
+                        MultifluidSource& source,
+                        Real x, Real y, Real z,
+                        Real time, Real dt) const override {
+        const Real nu = dampingRate(x, y, z);
+        if (!(nu > static_cast<Real>(0.0))) return;   // outside the layers
+
+        // R = (1 - exp(-nu * dt)) / dt, accurate for any nu * dt (expm1)
+        const Real R = (dt > static_cast<Real>(0.0)) ? -std::expm1(-nu * dt) / dt : nu;
 
         int num_sp = registry.numSpecies();
 

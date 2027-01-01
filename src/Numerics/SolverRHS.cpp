@@ -849,7 +849,7 @@ void AmrMultifluidSolver::refluxFaceFluxes(amrex::Vector<FaceFluxData> &ffs) {
  * - species and field: -div of the stored fluxes
  * - rhs_etot (split build, if requested): d/dt of the total energy sum_s E_s + e_e + B^2/2 =
  *   sum_s -div F_E,s - div F_poynting - div F_enthalpy,e + (non-Lorentz energy sources)
- * - non-stiff sources (gravity, body forces, absorbing layer, ...)
+ * - non-stiff sources (gravity, body forces, ...)
  * - split build: Lorentz and ambipolar force of each ion f_s * (-div M_plasma), M_plasma = Maxwell stress + p_e I,
  *   and their work u_s . f_s (-div M_plasma)
  * - electron entropy density: -div(K_e F_ne) (adiabatic; the stiff step adds heating and exchange)
@@ -971,7 +971,7 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
     }
   }
 
-  // ---- 2. Non-stiff physical sources (gravity, body forces, absorbing layer, ...) ----
+  // ---- 2. Non-stiff physical sources (gravity, body forces, ...) ----
   // The sources are virtual host objects: this cell loop runs on the host (GPU builds: managed memory, after the kernels above)
   if (m_source_manager.numNonStiffSources() > 0) {
     amrex::Gpu::streamSynchronize();
@@ -1079,7 +1079,7 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
               }
             }
             if (field_evolved) {
-              // sources that act on the field (absorbing layer): B1 and psi, and the change of B1^2/2 in the total energy
+              // sources that act on the field: B1 and psi, and the change of B1^2/2 in the total energy
               const MagneticState &fr = total_source.field_rate;
               mag_rhs(i, j, k, BX_INDEX) += fr.Bx;
               mag_rhs(i, j, k, BY_INDEX) += fr.By;

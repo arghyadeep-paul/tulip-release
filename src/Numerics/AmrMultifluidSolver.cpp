@@ -277,11 +277,9 @@ void AmrMultifluidSolver::setup() {
   m_ambipolar_sts = m_ambipolar_sts_requested && m_lorentz_split;
   if (forceSplit()) m_source_manager.addSource(std::make_shared<AmbipolarSplitSource>(&m_ambipolar_force));
 
-  // If absorbing boundary/sponge is active, automatically register
-  // AbsorbingLayerSource with polynomial relaxation ramp
+  // Absorbing layer: applied in half steps of its own before and after the fluid step (applyAbsorbingLayer), not with the sources
   if (m_has_absorbing_boundary) {
-    m_source_manager.addSource(std::make_shared<AbsorbingLayerSource>(
-        m_absorbing_config, m_prob_params));
+    m_absorbing_layer = std::make_shared<AbsorbingLayerSource>(m_absorbing_config, m_prob_params);
   }
 
   // Immersed-body flags are shared with the sources (opaque cells for radiation)

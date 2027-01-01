@@ -32,7 +32,7 @@ The comments in the source files describe every function and cite the literature
     \item \code{ProblemSetupPhysics} chooses the species, the electron model and the modules. A deck value of \key{tulip.energy\_routing} then replaces the routing mode of the problem.
     \item With a chemistry file, the file is read and converted with \code{ProblemCodeUnits}. Its switches are compared with those of the problem, its \code{[species]} blocks become species, and the table of \key{tulip.chemistry\_table} is written.
     \item The species are registered: those of \code{config.addSpecies} and of the chemistry file or, if there are none, those of \code{ProblemSetupSpecies}. Every species must have a positive mass, an adiabatic index above 1 and a charge that is not negative, and must follow the rules of trace species; there may be no more species than the build allows (\code{MAX\_SPECIES}, 16 by default). The value \code{none} of \key{tulip.internal\_bc\_type} then removes the body of the problem.
-    \item The source terms are created in this order: the sources of \code{ProblemSetupSources}; the engines switched on by the problem, with the built-in ones in a fixed order (collisions, photoionization, cooling, reactions, body force) and the others in the order in which they were enabled; with evolved electrons the heat exchange between electrons and species; the force split, if one of its parts is active; and the absorbing layer. Building an engine calls its set-up hooks (\code{ProblemSetupReactions}, \code{ProblemSetupPhotoionization}).
+    \item The source terms are created in this order: the sources of \code{ProblemSetupSources}; the engines switched on by the problem, with the built-in ones in a fixed order (collisions, photoionization, cooling, reactions, body force) and the others in the order in which they were enabled; with evolved electrons the heat exchange between electrons and species; and the force split, if one of its parts is active. The absorbing layer is created last and kept apart from them, as it acts in half steps of its own. Building an engine calls its set-up hooks (\code{ProblemSetupReactions}, \code{ProblemSetupPhotoionization}).
     \item The hook check calls every hook that the switched-on modules need (Appendix~\ref{app:hooks}). The start-up report is printed, \file{tulip\_used.inputs} is written, and every deck key must have been read by now (Section~\ref{sec:deck}).
     \item A new run builds level 0, fills it with \code{ProblemInitCell}, tags it with \code{ProblemTagCell}, builds the next level, and so on up to \key{amr.max\_level}. The finer levels are then averaged down onto the coarser ones, the bodies are imposed, the positivity repair runs, and the first plotfile is written. A restart reads the plotfile instead (Section~\ref{sec:restart}).
 \end{enumerate}
@@ -54,12 +54,12 @@ Each pass of the main loop advances the whole hierarchy by one coarse step $\Del
 A level $\ell$ advances from $t$ to $t+\Delta t$ as follows (Figure~\ref{fig:timestep}):
 \begin{enumerate}
     \item First stiff half step over $\Delta t/2$ (Section~\ref{sec:impl_stiff}).
-    \item Damping of $\psi$ over $\Delta t/2$, and the first half of the ambipolar super time stepping if it is on.
+    \item First half of the absorbing layer if there is one (Section~\ref{sec:absorbing}), damping of $\psi$ over $\Delta t/2$, and the first half of the ambipolar super time stepping if it is on.
     \item The ghost cells are filled at $t$. If a finer level exists, a copy of the level is kept, from which the ghost cells of the finer level will be interpolated in time.
     \item Fluid step over $\Delta t$ (Section~\ref{sec:impl_fluid}).
     \item Second half of the super time stepping, and damping of $\psi$ over $\Delta t/2$.
     \item If a finer level exists, the ghost cells are filled again, now at $t+\Delta t$. The finer level then takes $r$ steps of length $\Delta t/r$, each of them this same sequence, and the two levels are synchronized (Section~\ref{sec:impl_reflux}).
-    \item Second stiff half step over $\Delta t/2$.
+    \item Second half of the absorbing layer, in the cells that no finer level covers, and second stiff half step over $\Delta t/2$.
 \end{enumerate}
 
 \section{The fluid step}
@@ -86,7 +86,7 @@ Each stage does the following.
         \item the magnetic force $-\nabla\cdot\mathsf M$ and its work, shared among the ion species by their charge fractions $f_s$, or among all species by mass with the Lorentz split;
         \item with evolved electrons and at least two species, the force of the electron pressure, shared among all species by mass;
         \item with the pressure split, the total pressure force, shared among all species by mass;
-        \item the explicit sources: gravity, body forces, the Coriolis force and absorbing layers;
+        \item the explicit sources: gravity, body forces and the Coriolis force;
         \item with the dual energy, the work $-p\,\nabla\cdot\mathbf u$ on the internal energy.
     \end{enumerate}
     The remainders of the forces that are split here by mass, and their work, are applied later in the stiff step. The shock sensor of the energy correction is also evaluated here. Cells inside bodies get a zero right-hand side.
@@ -120,7 +120,7 @@ The gyro coupling acts on every cell of the level, covered or not.
 
 \section{Without sub-cycling}
 \label{sec:impl_sync}
-With \key{tulip.subcycling = 0} all levels take the common step $\Delta t$, and each part of the step is done on all levels before the next part begins: the first stiff half step on every level; the damping of $\psi$ and the super time stepping; the two stages of the fluid step, in which the fluxes of all levels are computed first and every coarse face that is covered by fine faces takes their average, so that the coarse--fine boundaries are conservative without flux registers; the second halves of the super time stepping and of the damping; and the second stiff half step. After each part the finer levels are averaged down onto the coarser ones.
+With \key{tulip.subcycling = 0} all levels take the common step $\Delta t$, and each part of the step is done on all levels before the next part begins: the first stiff half step on every level; the first halves of the absorbing layer, of the damping of $\psi$ and of the super time stepping; the two stages of the fluid step, in which the fluxes of all levels are computed first and every coarse face that is covered by fine faces takes their average, so that the coarse--fine boundaries are conservative without flux registers; the second halves of the super time stepping, of the damping and of the absorbing layer; and the second stiff half step. After each part the finer levels are averaged down onto the coarser ones.
 
 \section{Regridding}
 \label{sec:impl_regrid}

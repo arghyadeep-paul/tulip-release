@@ -90,7 +90,7 @@ The indices $0$, $-$ and $+$ stand for the cell and its two neighbours, and $\op
 
 \section{Forces from source terms}
 \label{sec:fs_sources}
-The force split also covers the forces of explicit source terms: gravity, body forces, and forces that a problem adds itself (Section~\ref{sec:own_sources}). This is automatic. Some source terms change the momentum without being a force, for example an absorbing layer, which pulls the gas towards a prescribed state. Such a term must not be split, and its class must return \code{false} from \code{isSpeciesForce()}. It then keeps its own momentum source. The absorbing layer of TULIP does so already. A force that accelerates all species equally leaves no remainder, up to round-off.
+The force split also covers the forces of explicit source terms: gravity, body forces, and forces that a problem adds itself (Section~\ref{sec:own_sources}). This is automatic. Some source terms change the momentum without being a force, for example a term that pulls the gas towards a prescribed state. Such a term must not be split, and its class must return \code{false} from \code{isSpeciesForce()}. It then keeps its own momentum source. The absorbing layer of TULIP acts in a step of its own (Section~\ref{sec:absorbing}), outside the force split. A force that accelerates all species equally leaves no remainder, up to round-off.
 
 \section{Reducing the numerical mixing of species}
 \label{sec:fs_dissipation}

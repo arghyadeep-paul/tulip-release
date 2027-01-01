@@ -968,6 +968,11 @@ void AmrMultifluidSolver::advanceStep(Real dt) {
     }
   }
 
+  // Absorbing layer, first half (nothing without a layer)
+  if (m_absorbing_layer) {
+    for (int lev = 0; lev <= finest_level; ++lev) applyAbsorbingLayer(lev, m_cum_time, 0.5 * dt);
+    averageDownState(m_cum_time);
+  }
   // Strang damping sub-step 1 of the GLM scalar: psi <- psi * exp(-lambda * dt / 2) (c_h was set before dt was chosen)
   for (int lev = 0; lev <= finest_level; ++lev) {
     applyGLMStrangSource(lev, m_cum_time, 0.5 * dt);
@@ -1172,6 +1177,8 @@ void AmrMultifluidSolver::advanceStep(Real dt) {
   for (int lev = 0; lev <= finest_level; ++lev) {
     applyGLMStrangSource(lev, m_cum_time + dt, 0.5 * dt);
   }
+  // Absorbing layer, second half
+  for (int lev = 0; lev <= finest_level; ++lev) applyAbsorbingLayer(lev, m_cum_time + dt, 0.5 * dt);
 
   averageDownState(m_cum_time + dt);
 
@@ -1676,6 +1683,8 @@ void AmrMultifluidSolver::advanceLevelSubcycled(int lev, Real time, Real dt) {
   // 1. first stiff half step
   stiffHalfStepLevel(lev, time, 0.5 * dt, /*gyro_first=*/false);
 
+  // absorbing layer, first half (nothing without a layer)
+  applyAbsorbingLayer(lev, time, 0.5 * dt);
   // GLM damping (the Dedner speed c_h is the global maximum of the levels, set before the coarse step was chosen)
   applyGLMStrangSource(lev, time, 0.5 * dt);
   // ambipolar super time stepping, first half (tulip.ambipolar_sts; nothing otherwise)
@@ -1702,7 +1711,10 @@ void AmrMultifluidSolver::advanceLevelSubcycled(int lev, Real time, Real dt) {
     m_old[lev].valid = false;
   }
 
-  // 5. second stiff half step
+  // 5. second half of the absorbing layer and second stiff half step. Both follow the sub-steps of the finer level: the two coarse
+  // states between which its ghost cells were interpolated then hold the first half only (dt/2), while the sub-steps themselves hold
+  // less than that at first and more at the end, a difference that cancels to first order in dt
+  applyAbsorbingLayer(lev, time + dt, 0.5 * dt, /*skip_covered=*/true);
   stiffHalfStepLevel(lev, time + dt, 0.5 * dt, /*gyro_first=*/true);
 }
 

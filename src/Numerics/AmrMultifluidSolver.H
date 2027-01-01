@@ -227,9 +227,9 @@ public:
 
     /**
      * @brief Advances the state by dt on all levels (common time step, no subcycling):
-     * Strang half step (CVODE stiff sources, implicit ion gyro coupling) -> GLM damping dt/2 ->
+     * Strang half step (CVODE stiff sources, implicit ion gyro coupling) -> absorbing layer dt/2, GLM damping dt/2 ->
      * SSP-RK2 with face fluxes, refluxing, source terms, total-energy correction and floors ->
-     * GLM damping dt/2 -> Strang half step (gyro coupling, CVODE stiff sources).
+     * GLM damping dt/2, absorbing layer dt/2 -> Strang half step (gyro coupling, CVODE stiff sources).
      */
     void advanceStep(Real dt);
 
@@ -249,7 +249,8 @@ public:
      *
      * Sequence on level lev (Strang splitting per level):
      *   1. stiff half step dt/2 (rays on the composite grid, CVODE, gyro coupling) on the cells not covered by finer levels
-     *   2. SSP-RK2 hydrodynamic step dt (ghost cells from the coarse level interpolated in time; fluxes added to the registers)
+     *   2. SSP-RK2 hydrodynamic step dt (ghost cells from the coarse level interpolated in time; fluxes added to the registers),
+     *      between two half steps of the absorbing layer, the damping of psi and the ambipolar super time stepping
      *   3. the finer levels advance ref_ratio sub-steps of dt / ref_ratio
      *   4. synchronization: average down, reflux correction of the coarse cells next to the fine grids
      *   5. stiff half step dt/2 at `time + dt`
@@ -344,6 +345,10 @@ public:
 
     /// Applies 2nd-order Strang split parabolic damping for Dedner GLM psi scalar: psi *= exp(-alpha * ch / dx * dt)
     void applyGLMStrangSource(int lev, Real time, Real dt_sub);
+
+    /// Absorbing layer over dt_sub: U -> U_ref + (U - U_ref) exp(-nu dt_sub) in its cells (nothing without a layer; SolverBoundaries.cpp).
+    /// skip_covered: not in the cells that the next finer level covers (they already hold the average of its state)
+    void applyAbsorbingLayer(int lev, Real time, Real dt_sub, bool skip_covered = false);
 
     /**
      * @brief Evaluates RHS = -div(F) + S on every AMR level with conservative coarse-fine coupling:
@@ -547,6 +552,7 @@ private:
     BoundaryType m_bc_type[3][2]; ///< Boundary types: [dim 0..2][side 0=lo, 1=hi]
     AbsorbingConfig m_absorbing_config; ///< Configuration parameters for absorbing sponge layer
     bool m_has_absorbing_boundary{false}; ///< Whether any absorbing boundary/sponge is active
+    std::shared_ptr<AbsorbingLayerSource> m_absorbing_layer; ///< the absorbing layer (applyAbsorbingLayer; null: none)
     InternalBoundaryType m_internal_bc_type{InternalBoundaryType::None}; ///< Internal boundary type (default = None, auto-defaults to Fixed if obstacle present)
 
     // Boundary conditions

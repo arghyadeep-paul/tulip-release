@@ -1,6 +1,6 @@
 /**
  * @file SolverBoundaries.cpp
- * @brief AmrMultifluidSolver, part: ghost cells (physical boundaries), internal boundaries (obstacle).
+ * @brief AmrMultifluidSolver, part: ghost cells (physical boundaries), internal boundaries (obstacle), absorbing layer.
  *        (The solver is split over the files src/Numerics/AmrMultifluidSolver.cpp and src/Numerics/Solver*.cpp; the class is declared
  *        in AmrMultifluidSolver.H and the device helpers they share are in SolverDetail.H.)
  *
@@ -823,6 +823,100 @@ void AmrMultifluidSolver::fillGhostCells(int lev, Real time) {
     for (int s = 0; s < num_sp; ++s) cptr[s] = &m_state.speciesConserved(lev, s);
     enforceSpeciesFloors(cptr, lev, time, m_state.speciesConserved(lev, 0).nGrow(), false, true);
   }
+}
+
+/**
+ * @brief Absorbing layer (AbsorbingLayerSource.H) of level lev over dt_sub: U -> U_ref + (U - U_ref) exp(-nu dt_sub) in the cells of
+ *        the layer, for the species, B1 and psi, and the electron entropy. A step calls it twice, over dt/2 before and after the
+ *        fluid step (next to the damping of psi), so the deviation from the target decays by exp(-nu dt).
+ *
+ * The new state lies between two states of positive density and pressure, so it is one. Its internal energy (the advanced one of the
+ * dual energy) follows from the changes dr, dm, dE of density, momentum and energy without a difference of large numbers:
+ *   e_new = e + dE - u . dm + u^2 dr / 2 - |dm - u dr|^2 / (2 (rho + dr)).
+ * Cells inside a body are skipped, and with skip_covered the cells below the next finer level (the second half step of the sub-cycled
+ * step, in which they hold the average of the finished fine state). The layer calls hooks through a virtual host object, so this loop
+ * runs on the host, like the explicit sources (GPU builds: managed memory).
+ */
+void AmrMultifluidSolver::applyAbsorbingLayer(int lev, Real time, Real dt_sub, bool skip_covered) {
+  if (!m_absorbing_layer || !(dt_sub > 0.0)) return;
+  const auto &reg = m_state.registry();
+  const int num_sp = reg.numSpecies();
+  auto &mag_mf = m_state.magneticField(lev);
+  const bool has_flags =
+      (lev < static_cast<int>(m_cell_flags.size()) && m_cell_flags[lev].nComp() > 0 &&
+       m_cell_flags[lev].boxArray() == mag_mf.boxArray() && m_cell_flags[lev].DistributionMap() == mag_mf.DistributionMap());
+  const bool check_obs = hasExcludedCells();
+  const bool field_evolved = (reg.numChargedSpecies() > 0);
+  const Real dsel = dualSelect();
+  const CellMetric mt = cellMetric(lev);
+
+  amrex::iMultiFab covered;
+  if (skip_covered && lev < finest_level) {
+    covered = amrex::makeFineMask(mag_mf.boxArray(), mag_mf.DistributionMap(), boxArray(lev + 1), refRatio(lev), 0, 1);
+  }
+
+  m_absorbing_layer->prepareStep(m_state, lev, geom[lev], time, dt_sub);
+  amrex::Gpu::streamSynchronize();
+  std::vector<Real> rho(num_sp), pres(num_sp);
+  std::vector<Vector3> vel(num_sp);
+  MultifluidSource src(num_sp);
+  for (amrex::MFIter mfi(mag_mf); mfi.isValid(); ++mfi) {
+    std::vector<amrex::Array4<Real>> cons(num_sp);
+    for (int s = 0; s < num_sp; ++s) cons[s] = m_state.speciesConserved(lev, s).array(mfi);
+    auto mag = mag_mf.array(mfi);
+    auto ee = m_electrons_evolved ? m_state.electronEntropy(lev).array(mfi) : amrex::Array4<Real>{};
+    auto flag = has_flags ? m_cell_flags[lev].const_array(mfi) : amrex::Array4<const int>{};
+    auto fine = covered.empty() ? amrex::Array4<const int>{} : covered.const_array(mfi);
+    amrex::LoopOnCpu(mfi.validbox(), [&](int i, int j, int k) {
+      if (fine && fine(i, j, k) != 0) return;
+      Real x, y, z;
+      mt.center(i, j, k, x, y, z);
+      if (!(m_absorbing_layer->dampingRate(x, y, z) > 0.0)) return;
+      if (has_flags && (flag(i, j, k) & CellFlags::InternalBoundary)) return;
+      if (check_obs) {
+        ObstacleState obs;
+        if (excludedCell(mt, x, y, z, time, 0, obs, m_prob_params)) return;
+      }
+      for (int s = 0; s < num_sp; ++s) {
+        const SpeciesPrimitiveState q = MultifluidState::conservedToPrimitive(consAt(cons[s], i, j, k, dsel), *reg.getSpecies(s).eos);
+        rho[s] = q.rho;
+        vel[s] = Vector3{q.vx, q.vy, q.vz};
+        pres[s] = q.pressure;
+      }
+      src.zero();
+      src.electron_entropy = m_electrons_evolved ? ee(i, j, k, 0) : Real(0.0);
+      m_absorbing_layer->computeSpatial(reg, rho.data(), vel.data(), pres.data(), loadMagneticState(mag, i, j, k), src, x, y, z, time, dt_sub);
+      for (int s = 0; s < num_sp; ++s) {
+        const SpeciesSource &q = src.species[s];
+        const Real dr = dt_sub * q.mass, dE = dt_sub * q.energy;
+        const Vector3 dm{dt_sub * q.momentum.x, dt_sub * q.momentum.y, dt_sub * q.momentum.z};
+        const Vector3 &u = vel[s];
+        const Real rn = cons[s](i, j, k, D_INDEX) + dr;
+        cons[s](i, j, k, D_INDEX) = rn;
+        cons[s](i, j, k, MX_INDEX) += dm.x;
+        cons[s](i, j, k, MY_INDEX) += dm.y;
+        cons[s](i, j, k, MZ_INDEX) += dm.z;
+        cons[s](i, j, k, ENG_INDEX) += dE;
+        if (!m_dual_energy) continue;
+        const Vector3 w{dm.x - u.x * dr, dm.y - u.y * dr, dm.z - u.z * dr};
+        cons[s](i, j, k, DUAL_INDEX) += dE - (u.x * dm.x + u.y * dm.y + u.z * dm.z) + 0.5 * (u.x * u.x + u.y * u.y + u.z * u.z) * dr -
+                                        ((rn > 0.0) ? 0.5 * (w.x * w.x + w.y * w.y + w.z * w.z) / rn : Real(0.0));
+      }
+      if (field_evolved) {
+        mag(i, j, k, BX_INDEX) += dt_sub * src.field_rate.Bx;
+        mag(i, j, k, BY_INDEX) += dt_sub * src.field_rate.By;
+        mag(i, j, k, BZ_INDEX) += dt_sub * src.field_rate.Bz;
+        mag(i, j, k, PSI_INDEX) += dt_sub * src.field_rate.psi;
+      }
+      if (m_electrons_evolved) ee(i, j, k, 0) += dt_sub * src.electron_entropy_rate;
+    });
+  }
+
+  // as after the other operators of the step: trace species and the dual energy made consistent, ghost cells of the boxes
+  enforceLevelFloors(lev, time, 0, false);
+  for (int s = 0; s < num_sp; ++s) m_state.speciesConserved(lev, s).FillBoundary(geom[lev].periodicity());
+  mag_mf.FillBoundary(geom[lev].periodicity());
+  if (m_electrons_evolved) m_state.electronEntropy(lev).FillBoundary(geom[lev].periodicity());
 }
 
 } // namespace Tulip

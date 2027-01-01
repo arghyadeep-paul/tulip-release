@@ -9,9 +9,9 @@ The equations of Chapter~\ref{ch:model} describe fluids that move and push each 
 \paragraph{Source terms.} A module adds a source term $\mathbf S$ to the conservation laws of the fluids, $\partial_t\mathbf U+\nabla\cdot\mathbf F=\mathbf S$. The source changes the mass, momentum or energy of a fluid inside a cell, without moving anything to a neighbouring cell. TULIP treats two kinds of sources differently, because they act on very different time scales.
 \begin{description}[leftmargin=1.5em]
     \item[Stiff sources] are collisions, reactions, photoionization, radiative cooling and the heat exchange between electrons and fluids. They can change a cell many times faster than the gas moves across it: in a dense gas, two fluids can lock their velocities together in a millionth of a time step. An explicit method would need a correspondingly tiny step. TULIP integrates these sources implicitly with CVODE \citep{hindmarsh2005sundials,gardner2022sundials}, cell by cell, in two half steps of length $\Delta t/2$, one before and one after the fluid update (Strang splitting, Section~\ref{sec:timestep}). A stiff source therefore never limits the time step. Since each cell is integrated on its own, a stiff source cannot depend on the neighbouring cells. The one exception is the photon flux, which is computed for the whole grid before each half step (Section~\ref{sec:photo}).
-    \item[Explicit sources] are uniform gravity, body forces, the Coriolis force and absorbing layers. They are slow compared with the time step, and they are evaluated together with the flux divergence at every stage of the Runge--Kutta fluid update.
+    \item[Explicit sources] are uniform gravity, body forces and the Coriolis force. They are slow compared with the time step, and they are evaluated together with the flux divergence at every stage of the Runge--Kutta fluid update.
 \end{description}
-Immersed bodies are not a source term: they replace the state of the cells inside the body (Section~\ref{sec:bodies}).
+An absorbing layer belongs to neither kind: its equation has an exact solution, which TULIP applies in two half steps of its own (Section~\ref{sec:absorbing}). Immersed bodies are not a source term at all: they replace the state of the cells inside the body (Section~\ref{sec:bodies}).
 
 \paragraph{Conservation.} Every exchange between two fluids is written as a pair of equal and opposite rates: what one fluid loses, the other gains. The totals over all fluids (and the electrons) of mass, momentum and energy therefore change only through what an outside agent adds or removes: gravity and body forces, absorbed radiation, radiative cooling, absorbing layers and immersed bodies. This holds whatever rates a problem supplies, as long as the rates are not negative.
 
@@ -42,7 +42,7 @@ electron heat exchange (stiff) & \code{electron\_model = Evolved} & \texttt{[ele
 uniform gravity (explicit) & deck key \key{tulip.gravity} & -- & -- \\
 body force (explicit) & \code{has\_body\_force} & -- & \code{ProblemBodyForce} \\
 Coriolis force (explicit) & registered in \code{ProblemSetupSources} & -- & -- \\
-absorbing layer (explicit) & an \code{absorbing} face, \key{absorbing.xlo} etc., or \code{has\_absorbing\_boundary} & -- & \code{ProblemAbsorbingTarget} \\
+absorbing layer (exact) & an \code{absorbing} face, \key{absorbing.xlo} etc., or \code{has\_absorbing\_boundary} & -- & \code{ProblemAbsorbingTarget} \\
 immersed body & \code{has\_obstacle} & -- & \code{ProblemObstacle} \\
 \bottomrule
 \end{tabularx}
@@ -318,11 +318,14 @@ For a frame that starts from rest, \code{CoriolisSource(omega, t\_on, t\_ramp)} 
 
 Waves that reach an open boundary are partly reflected back into the domain. An absorbing (sponge) layer damps them before they get there \citep{israeli1981,colonius2004}. Over a band of thickness $L$ along a boundary, the solution is gently pulled towards a target state $\mathbf U_{\rm ref}$.
 
-\paragraph{Equation.} At a distance $d<L$ from the boundary,
+\paragraph{Equation.} At a distance $d<L$ from the boundary, the state $\mathbf U$ relaxes towards the target at the rate $\nu(d)$:
 \begin{equation}
-\mathbf S=-\frac{1-e^{-\nu(d)\Delta t}}{\Delta t}\,(\mathbf U-\mathbf U_{\rm ref}),\qquad\nu(d)=\nu_{\max}\Big(1-\frac dL\Big)^p .
+\frac{\partial\mathbf U}{\partial t}=-\nu(d)\,(\mathbf U-\mathbf U_{\rm ref}),\qquad\nu(d)=\nu_{\max}\Big(1-\frac dL\Big)^p .
+\label{eq:absorbing}
 \end{equation}
-Over one step this is the exact relaxation $\mathbf U-\mathbf U_{\rm ref}\to(\mathbf U-\mathbf U_{\rm ref})\,e^{-\nu\Delta t}$, so the layer is stable for any $\nu_{\max}$ and any time step and does not limit the time step. The damping rate rises from 0 at the inner edge of the layer to $\nu_{\max}$ at the boundary. With $p=2$ it rises smoothly (its value and its slope are zero at the inner edge), which keeps the edge of the layer itself from reflecting. Where several layers overlap, in a corner, the strongest damping applies. A state equal to the target is not changed, so an inflow equal to the target crosses the layer undisturbed.
+The rate of change is proportional to the deviation $\mathbf U-\mathbf U_{\rm ref}$, so over a time $\tau$ the deviation decays exponentially, $\mathbf U-\mathbf U_{\rm ref}\to(\mathbf U-\mathbf U_{\rm ref})\,e^{-\nu\tau}$. TULIP applies this solution directly, for half a time step ($\tau=\Delta t/2$) before the fluid step and for another half after it, so that a full step multiplies the deviation by $e^{-\nu\Delta t}$. This factor lies between 0 and 1 whatever $\nu_{\max}$ and $\Delta t$ are: the layer never overshoots the target and does not limit the time step. With sub-cycling, the second half follows the steps of the finer levels.
+
+The damping rate rises from 0 at the inner edge of the layer to $\nu_{\max}$ at the boundary. With $p=2$ it rises smoothly (its value and its slope are zero at the inner edge), which keeps the edge of the layer itself from reflecting. Where several layers overlap, in a corner, the strongest damping applies. A state equal to the target is not changed, so an inflow equal to the target crosses the layer undisturbed.
 
 \paragraph{Choosing the faces.} The layer acts on the faces whose boundary type is \code{absorbing} (Section~\ref{sec:boundaries}) and on the faces switched on in the deck section \code{[absorbing]} with \key{absorbing.xlo}, \key{absorbing.xhi}, \key{absorbing.ylo}, \key{absorbing.yhi}, \key{absorbing.zlo} or \key{absorbing.zhi}. The keys \key{absorbing.enable} and \code{config.has\_absorbing\_boundary} switch the source on, but without an absorbing face nothing is damped.
 

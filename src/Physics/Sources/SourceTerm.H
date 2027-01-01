@@ -40,11 +40,11 @@ struct SpeciesSource {
 struct MultifluidSource {
     std::vector<SpeciesSource> species; ///< Vector of per-species source structs
     /// Electron entropy density S_e of the cell (INPUT, set by the solver before the sources are evaluated; 0 without evolved
-    /// electrons). Non-stiff sources that act on the electrons (absorbing layer) read it.
+    /// electrons). Non-stiff sources that act on the electrons, and the absorbing layer, read it.
     Real electron_entropy{0.0};
     /// Rate d S_e / dt added by the sources (OUTPUT; stays 0 unless the source acts on the evolved electrons)
     Real electron_entropy_rate{0.0};
-    /// Rates of the evolved field B1 and of psi added by the sources (OUTPUT; the absorbing layer relaxes the field). Applied only
+    /// Rates of the evolved field B1 and of psi added by the sources (OUTPUT; also of the absorbing layer). Applied only
     /// when a charged species exists (otherwise the field is not evolved)
     MagneticState field_rate{};
 
@@ -98,8 +98,8 @@ public:
     /// Generic force split (tulip.pressure_split; user guide, chapter "Collisionally Coupled Species"): with the split on, the momentum source F_s
     /// of a non-stiff term is a force on the species, which the fluid step gives by mass, w_s sum_j F_j (w_s = rho_s / rho), while
     /// the stiff half steps add the remainder F_s - w_s sum_j F_j together with the friction (zero for a force of the same
-    /// acceleration on every species, such as gravity). A term that is not a force between the species, for example a relaxation
-    /// toward a prescribed state (the absorbing layer), returns false and keeps its own momentum source.
+    /// acceleration on every species, such as gravity). A term that is not a force on the species, for example a relaxation
+    /// toward a prescribed state, returns false and keeps its own momentum source.
     virtual bool isSpeciesForce() const { return true; }
 
     /**

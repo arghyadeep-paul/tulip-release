@@ -22,8 +22,9 @@
  *
  * The solver builds the engines in this order: the problem's own sources (ProblemSetupSources), then the engines in the order of
  * PhysicsConfig::enabledEngines() (the built-in ones first, in a fixed order, then the others in the order of enableEngine), then the
- * electron exchange and the absorbing layer, which follow from the electron model and the boundaries. At start-up the hooks that an
- * engine declares as required must have been implemented by the problem (HookCheck.H): otherwise the run stops with the signature to write.
+ * electron exchange (evolved electrons) and the remainder of the force split (AmbipolarSplitSource), which follow from the electron
+ * model and the options. At start-up the hooks that an engine declares as required must have been implemented by the problem
+ * (HookCheck.H): otherwise the run stops with the signature to write.
  *
  * Built-in engines (CoreEngines.cpp) and the legacy switches of PhysicsConfig that are aliases of them:
  *     collisions      enable_collisional_coupling      photoionization   enable_photoionization
