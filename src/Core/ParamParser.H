@@ -139,6 +139,9 @@ public:
             } else if (current_section == "problem") {
                 // Problem-specific parameter namespace
                 outfile << "problem." << lower_key << " = " << val << "\n";
+            } else if (current_section.empty() && (lower_key == "stop_time" || lower_key == "max_step" || lower_key == "restart")) {
+                // The run keys without a section: as in [time], so that a tulip.<key> of the command line overrides them like any other key
+                outfile << "tulip." << lower_key << " = " << val << "\n";
             } else {
                 // Generic fallback namespace assignment
                 outfile << (current_section.empty() ? "" : (current_section + ".")) << lower_key << " = " << val << "\n";

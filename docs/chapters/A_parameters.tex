@@ -22,7 +22,7 @@ The keys are given with their full names. In a deck they are usually written wit
 \code{tulip.restart} & none & plotfile to continue from: its directory name, or \code{last} (also \code{latest}, \code{auto}) for the one with the largest simulation time (Section~\ref{sec:restart}) \\
 \code{tulip.restart\_embed} & 0 & 1: continue on a larger domain that contains the domain of the plotfile; the added cells take the state of the nearest old cell (Section~\ref{sec:restart}) \\
 \end{params}
-\noindent The keys \key{stop\_time}, \key{max\_step} and \key{restart} without a prefix are also read, and take precedence over the keys above. This makes it easy to change them on the command line: \code{./tulip deck.params stop\_time=2}.
+\noindent On the command line, \key{stop\_time}, \key{max\_step} and \key{restart} may be written without the prefix. This form takes precedence over the keys above, so \code{./tulip deck.params stop\_time=2} works with every deck. In a deck they may also stand without a section.
 
 \Needspace{15\baselineskip}
 \section{Output}

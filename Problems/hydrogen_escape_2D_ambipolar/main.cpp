@@ -129,8 +129,9 @@ int main(int argc, char* argv[]) {
         Tulip::Real stop_time = 0.5;
         int max_step = 100;
 
-        // 2. Stop time and step limit: tulip.stop_time / tulip.max_step (the deck's [time] section); the root names stop_time /
-        //    max_step (command line, AMReX inputs files) take precedence, so `./tulip deck.params stop_time=2` overrides the deck
+        // 2. Stop time and step limit: tulip.stop_time / tulip.max_step (the [time] section of the deck, or the same keys without a
+        //    section); the root names stop_time / max_step (command line, AMReX inputs files) take precedence, so
+        //    `./tulip deck.params stop_time=2` overrides the deck
         amrex::ParmParse pp_tulip("tulip");
         pp_tulip.query("stop_time", stop_time);
         pp_tulip.query("max_step", max_step);

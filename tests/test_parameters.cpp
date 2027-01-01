@@ -7,6 +7,7 @@
  *  3. A declared text key that the deck omits is added to the ParmParse table with its default.
  *  4. Keys are case-insensitive; the table of the core parameters is complete for the keys the tests rely on.
  *  5. Ranges: min and max include the limit, above excludes it; values of core keys within their ranges pass checkCoreValues.
+ *  6. The deck reader (ParamParser::prepareInputs): sections and run keys without a section.
  * Rejections (unknown key, value out of range, non-integer, value not among the choices, missing required key, a deck with problem
  * keys for a problem without declaration, a core key out of its range) end in amrex::Abort and are exercised with
  * `test_parameters --reject <case>` by tests/run_unit_tests.sh.
@@ -22,13 +23,30 @@
 #include "src/Core/ParameterSet.H"
 #include "src/Core/ProblemParams.H"
 
+#include <unistd.h>
+
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 
 using namespace Tulip;
 
 static int g_failed = 0;
 #define CHECK(cond, msg) do { if (!(cond)) { std::cerr << "  [FAIL] " << msg << " (line " << __LINE__ << ")\n"; ++g_failed; } } while (0)
+
+// Reads `text` as a deck and returns the AMReX inputs that the run would get
+static std::string readDeck(const std::string& text) {
+    const auto deck = std::filesystem::temp_directory_path() / ("test_parameters_" + std::to_string(getpid()) + ".params");
+    std::ofstream(deck) << text;
+    const std::string prepared = ParamParser::prepareInputs(deck.string());
+    std::stringstream out;
+    out << std::ifstream(prepared).rdbuf();
+    ParamParser::removePreparedInputs(prepared, deck.string());
+    std::filesystem::remove(deck);
+    return out.str();
+}
 
 // Rejection cases: each ends in amrex::Abort (non-zero exit); tests/run_unit_tests.sh runs them and checks the message.
 static void rejectionCase(const std::string& which) {
@@ -129,6 +147,14 @@ int main(int argc, char* argv[]) {
         amrex::ParmParse("tulip").add("subcycling", std::string("true"));
         amrex::ParmParse("amr").addarr("blocking_factor", std::vector<int>{8, 16});
         ParamParser::checkCoreValues();
+
+        // the deck reader
+        const std::string inputs = readDeck("stop_time = 2.0\n[mesh]\nn_cell = 32 32   # comment\nmax_level 1\n[problem]\nRho_0 = 3\n");
+        auto has = [&](const std::string& line) { return inputs.find("\n" + line + "\n") != std::string::npos; };
+        CHECK(has("tulip.stop_time = 2.0"), "a run key without a section is written as in [time]");
+        CHECK(has("amr.n_cell = 32 32"), "key = value of a section, comment removed");
+        CHECK(has("amr.max_level = 1"), "key value without an equals sign");
+        CHECK(has("problem.rho_0 = 3"), "[problem] key in lower case");
     }
     amrex::Finalize();
     if (g_failed == 0) std::cout << "test_parameters: all checks passed\n";

@@ -33,7 +33,7 @@ LINK=${FLIBS:-"-L$gf_dir -Wl,-rpath,$gf_dir -lgfortran -lquadmath"}
 [ "$os" = Darwin ] && LINK="$LINK -Wl,-flat_namespace"
 mpicxx $flags tests/test_parameters.cpp src/Core/CoreParameters.cpp $objs $LINK -o "$out/test_parameters" 2>"$out/build.log" \
     || { echo "test_parameters: BUILD FAILED"; tail -20 "$out/build.log"; exit 1; }
-"$out/test_parameters" 2>&1 | grep -vE "^$" | tail -8 ; [ "${PIPESTATUS[0]}" = 0 ] || status=1
+(cd "$out" && ./test_parameters) 2>&1 | grep -vE "^$" | tail -8 ; [ "${PIPESTATUS[0]}" = 0 ] || status=1
 # physics unit tests (state conversions, split formulation, photoionization engine, electron model, ray transport)
 SUN="-L$sundials/lib -Wl,-rpath,$sundials/lib -lsundials_cvode -lsundials_core -lsundials_nvecserial -lsundials_sunmatrixdense -lsundials_sunlinsoldense"
 run_physics_test() {   # name, extra sources, extra libs, launcher
