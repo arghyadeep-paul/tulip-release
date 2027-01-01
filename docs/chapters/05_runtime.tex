@@ -59,7 +59,7 @@ no section & the key as written; only \code{stop\_time}, \code{max\_step} and \c
 \bottomrule
 \end{tabularx}
 \end{center}
-A \code{\#} or a \code{;} starts a comment, which runs to the end of the line, so neither character can appear in a value. Keys are converted to lower case; values are kept as written. A line may also be written \code{key value}, without the equals sign. A deck that spells out every key in full, without sections, is equally valid; the deck of \file{Problems/sod} is one. A typical deck with sections:
+A \code{\#} or a \code{;} starts a comment, which runs to the end of the line, so neither character can appear in a value. Keys are converted to lower case; values are kept as written. A line may also be written \code{key value}, without the equals sign. Any other line, such as a single word or a section header without its closing bracket, stops the run, and the message gives its line number. A deck that spells out every key in full, without sections, is equally valid; the deck of \file{Problems/sod} is one. A typical deck with sections:
 \begin{lstlisting}[language=deck]
 [time]
 stop_time = 2.0

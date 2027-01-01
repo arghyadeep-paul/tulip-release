@@ -62,11 +62,13 @@ public:
 
         std::string current_section = "";
         std::string line;
+        int line_number = 0;
 
         outfile << "# Auto-generated from " << input_path << "\n\n";
 
         // Read line by line from parameter deck
         while (std::getline(infile, line)) {
+            ++line_number;
             // Strip comments starting with '#' or ';'
             auto comment_pos = line.find_first_of("#;");
             if (comment_pos != std::string::npos) {
@@ -93,14 +95,17 @@ public:
                 // Key Value (space separated fallback)
                 eq_pos = line.find_first_of(" \t");
             }
-            if (eq_pos == std::string::npos) continue;
+            // A line that is neither a section header nor a key with a value: a single word, a header without its bracket
+            if (eq_pos == std::string::npos || eq_pos == 0 || line.front() == '[') {
+                unreadableLines().push_back(input_path + ", line " + std::to_string(line_number) + ": " + line);
+                continue;
+            }
 
             // Extract key and value tokens
             std::string key = line.substr(0, eq_pos);
             std::string val = line.substr(eq_pos + 1);
             trim(key);
             trim(val);
-            if (key.empty()) continue;
 
             // Normalize key string to lowercase
             std::string lower_key = key;
@@ -149,6 +154,23 @@ public:
         }
 
         return out_path;
+    }
+
+    /// Lines of the deck that prepareInputs() could not read, each with the name of the deck and its number
+    static std::vector<std::string>& unreadableLines() {
+        static std::vector<std::string> lines;
+        return lines;
+    }
+
+    /**
+     * @brief Stops the run if the deck had lines that prepareInputs() could not read (a word without a value, a section header without
+     * its closing bracket): what they were meant to set would be missing without a message. Call after amrex::Initialize.
+     */
+    static void stopOnUnreadableLines() {
+        if (unreadableLines().empty()) return;
+        std::string msg = "Tulip: the deck has line(s) that are neither 'key = value' nor a [section] header:";
+        for (const auto& l : unreadableLines()) msg += "\n  " + l;
+        amrex::Abort(msg);
     }
 
     /**

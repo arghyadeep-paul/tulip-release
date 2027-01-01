@@ -124,6 +124,7 @@ int main(int argc, char* argv[]) {
     amrex::Initialize(effective_argc, effective_argv, true, 0, parm_parse_defaults);   // serial build: AMReX's MPI_Comm is an int
 #endif
     Tulip::ParamParser::removePreparedInputs(prepared_input, original_input);
+    Tulip::ParamParser::stopOnUnreadableLines();
 
     {
         Tulip::Real stop_time = 0.5;

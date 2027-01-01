@@ -11,7 +11,7 @@ tests/run_unit_tests.sh
 The script exits with status 0 if every check passed. It covers:
 \begin{itemize}
     \item the parameter table: \file{tests/check\_parameter\_table.sh} checks that every key the solver reads is in the table of \file{src/Core/CoreParameters.cpp}, so that \code{-{}-help-params} misses none;
-    \item the reading of the deck: defaults, overrides, keys in any case, and the rejection of unknown keys, values out of range, non-integers, values that are not among the choices, missing required keys, and problem keys for a problem that declares none;
+    \item the reading of the deck: defaults, overrides, keys in any case, and the rejection of unknown keys, values out of range, non-integers, values that are not among the choices, missing required keys, problem keys for a problem that declares none, and lines that are neither a key with a value nor a section header;
     \item the hooks: a hook that the problem does not write runs its default, and every hook has a name, a signature and a description;
     \item the engine registry: engines are found by name and run in a fixed order, and an engine name used twice is rejected;
     \item the reaction parser: reactants, products, electrons and photons, the rules that share momentum and energy among the products (Section~\ref{sec:reactions}), and the rejection of wrong reactions;
