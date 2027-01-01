@@ -49,15 +49,25 @@ struct CoveredCells {
     std::vector<Real> column[2];           ///< radiation: column of every absorber along x through the cell; first one < 0: blocked by the body
 };
 
+/// Cells of one level cut by the sphere r_interface and not covered by a finer level (SolverShell.cpp, refreshGap)
+struct GapCells {
+    amrex::BoxArray ba, fine;              ///< grids of the level and of the next finer one the list was made for
+    amrex::DistributionMapping dm;
+    struct Cell { int box, i, j, k; Real w; };   ///< w: volume beyond the sphere, > 0 for a covered cell, < 0 for another one
+    std::vector<Cell> cells;
+};
+
 struct Coupling {
     Real r_interface{0.0};
     int interface_level{0};                ///< level of the Cartesian cells at the interface
-    bool correct{true};                    ///< mass-flux correction
+    int correct{1};                        ///< flux correction: 0 none, 1 mass of every species, total momentum and total energy, 2 mass alone
     Real t[2]{0.0, 0.0};                   ///< times of the shell solution in CoveredCells::w
     /// Weight of the shell solution at t[1] for the time `time`
     Real weight(Real time) const { return t[1] > t[0] ? amrex::max(Real(0.0), amrex::min(Real(1.0), (time - t[0]) / (t[1] - t[0]))) : Real(0.0); }
     amrex::Vector<CoveredCells> covered;   ///< per level
-    std::vector<Real> passed, entered;     ///< per species, this step: mass out of the shell / into the Cartesian grid at r_interface
+    amrex::Vector<GapCells> gap;           ///< per level
+    // mass of every species, then the three components of the total momentum and the total energy
+    std::vector<Real> passed, entered;     ///< this step: out of the shell / into the Cartesian grid at r_interface
     std::vector<Real> debt;                ///< passed - entered not yet returned to the first Cartesian cells
     std::vector<Real> sum_passed, sum_entered;
 };

@@ -28,6 +28,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -1009,6 +1010,15 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
       MultifluidSource force_source(num_sp);
       amrex::Array4<Real> wwork_src = fsplit ? m_ambipolar_work[lev].array(mfi) : amrex::Array4<Real>{};
 
+      // spherical shell: the forces on the covered cells cut by the interface are needed (accumulateGapSource); their right-hand side is reset
+      std::set<std::array<int, 3>> gap_cells;
+#if (AMREX_SPACEDIM == 3)
+      if (!m_is_shell && m_coupling.r_interface > 0.0) {
+        refreshGap(lev);
+        for (const auto &c : m_coupling.gap[lev].cells) if (c.box == mfi.index() && c.w > 0.0) gap_cells.insert({c.i, c.j, c.k});
+      }
+#endif
+
       const int k_lo = (AMREX_SPACEDIM == 3) ? lo[2] : 0;
       const int k_hi = (AMREX_SPACEDIM == 3) ? hi[2] : 0;
 
@@ -1018,8 +1028,9 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
             Real x, y, z;
             mt.center(i, j, k, x, y, z);
 
-            if (has_flags && (flag_arr(i, j, k) & CellFlags::InternalBoundary)) continue;
-            if (check_obs) {
+            const bool cut = !gap_cells.empty() && gap_cells.count({i, j, k}) > 0;
+            if (!cut && has_flags && (flag_arr(i, j, k) & CellFlags::InternalBoundary)) continue;
+            if (!cut && check_obs) {
               ObstacleState obs_chk;
               if (excludedCell(mt, x, y, z, time, 0, obs_chk, prob_params)) continue;
             }
@@ -1394,6 +1405,11 @@ void AmrMultifluidSolver::assembleRHS(int lev, Real time, Real dt, FaceFluxData 
       });
     }
   }
+
+#if (AMREX_SPACEDIM == 3)
+  // spherical shell: the forces in the cells cut by the interface
+  if (!m_is_shell && m_coupling.r_interface > 0.0) accumulateGapSource(lev, 0.5 * dt, ff, rhs_species, rhs_etot);
+#endif
 
   // Enforce zero RHS in obstacle cells
   resetInternalBoundaryRHS(lev, time, rhs_species, rhs_mag, rhs_ee, rhs_etot);

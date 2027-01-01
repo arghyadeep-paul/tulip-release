@@ -166,8 +166,8 @@ void registerCoreParameters(ParameterSet& p) {
     p.declareString("shell.outer_bc", "external", "outer boundary: external (the Cartesian solution; alone = 1: zero_gradient), or a type of tulip.bc_",
                     {"external", "zero_gradient", "reflective", "userdef", "diode", "open_inflow"});
     p.declareBool("shell.well_balanced", true, "hydrostatic reconstruction along the radius: an isothermal atmosphere at rest stays at rest");
-    p.declareBool("shell.flux_correction", true, "the mass of every species that left the shell but did not enter the Cartesian grid is returned to the "
-                  "first Cartesian cells above the interface");
+    p.declareInt("shell.flux_correction", 1, "what left the shell but did not enter the Cartesian grid is returned to the first Cartesian cells above "
+                 "the interface: 1: mass of every species, total momentum and total energy, 2: mass alone, 0: nothing").min(0).max(2);
     p.declareInt("shell.interface_level", 0, "refinement level of the Cartesian cells at the interface (default: amr.max_level)").min(0);
     p.declareInt("shell.monitor_int", 0, "coarse steps between two lines with the mass that passed the interface (0: none)").min(0);
 

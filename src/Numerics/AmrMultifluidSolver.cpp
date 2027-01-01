@@ -458,6 +458,7 @@ void AmrMultifluidSolver::evolve(Real target_time, int max_steps) {
     } else {
       advanceStep(dt);
     }
+    if (m_shell) closeInterfaceStep();
 
     // Domain-wide MPI reduction for CVODE stiff source diagnostics
     long global_steps = m_step_cvode_stats.num_steps;
@@ -526,7 +527,12 @@ void AmrMultifluidSolver::evolve(Real target_time, int max_steps) {
 
     // Periodic adaptive mesh refinement (regridding)
     if (m_regrid_int > 0 && m_step_count % m_regrid_int == 0) {
+      if (m_shell) addInterfaceRegion(-1.0);
       regridHierarchy();
+      if (m_shell) {
+        for (int lev = 0; lev <= finest_level; ++lev) applyInternalBoundary(lev, m_cum_time);   // the shell solution in the new covered cells
+        addInterfaceRegion(1.0);
+      }
     }
 
     // Plotfile output: at the output times (time mode) or every plot_int steps (step mode)

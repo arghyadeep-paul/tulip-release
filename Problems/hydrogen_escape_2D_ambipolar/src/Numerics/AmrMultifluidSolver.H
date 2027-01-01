@@ -146,8 +146,14 @@ public:
     void initShell(const std::string& restart_file);
     /// The shell advances alone (shell.alone)
     void evolveShellAlone(Real target_time, int max_steps);
-    /// Before a coarse step: boundary state of the shell, mass-flux correction, shell to time + dt, its solution in the covered cells
+    /// Before a coarse step: boundary state of the shell, flux correction, shell to time + dt, its solution in the covered cells
     void coupleShell(Real time, Real dt);
+    /// After the coarse step: the change of the content between the sphere and the staircase of the interface (SolverShell.cpp)
+    void closeInterfaceStep();
+    std::vector<Real> gapContent(int lev);
+    /// Content of the coarsest cells cut by the interface, before (-1) and after (+1) a regrid
+    void addInterfaceRegion(Real sign);
+    void addCellContent(int lev, int box, int i, int j, int k, Real w, std::vector<Real>& q) const;
     /// Sub-steps of the shell to t_end; returns their number
     int advanceShellTo(Real t_end);
     /// The shell solution in the covered cells of level lev (part of applyInternalBoundary)
@@ -391,6 +397,8 @@ public:
     /// `cons[s]` are the species conserved states that define n_e. Returns the number of repaired cells.
     int enforceElectronFloors(amrex::MultiFab& ee, const std::vector<const amrex::MultiFab*>& cons, int nghost = 0);
 
+    /// Before (1) and after (-1) a stiff step: its sources in the cells cut by the interface of the shell
+    void countStiffGap(int lev, Real sign);
     /// Cells skipped by the stiff integration on level lev (covered by a finer level, or immersed-body cells)
     amrex::iMultiFab buildStiffSkipMask(int lev) const;
 
@@ -606,7 +614,7 @@ private:
     bool m_is_shell{false};               ///< this solver is the shell
     bool m_shell_well_balanced{true};     ///< shell.well_balanced
     Real m_interface_radius{0.0};         ///< shell solver: sphere on which the passing mass is counted
-    std::vector<Real> m_shell_passed;     ///< shell solver: mass per species through that sphere since the last reset
+    std::vector<Real> m_shell_passed;     ///< shell solver: mass per species, total momentum and total energy through that sphere since the last reset
 #if (AMREX_SPACEDIM == 3)
     std::unique_ptr<Shell::Grid> m_shell_grid;       ///< shell solver: its grid
     amrex::MultiFab m_shell_outer[2];                ///< shell solver: states beyond r_max at the times m_shell_outer_t
@@ -621,6 +629,10 @@ private:
     void shellToCovered(int which);                  ///< present shell solution to CoveredCells::w[which] of every level
     void hierarchyToShell(Real time);                ///< present Cartesian solution to the outer ghost cells of the shell
     void correctInterfaceFlux();
+    void refreshGap(int lev);                        ///< list of the cells cut by the interface for the present grids
+    void addGapContent(Real sign);
+    void accumulateGapSource(int lev, Real w_dt, const FaceFluxData& ff, const amrex::Vector<amrex::MultiFab>& rhs_species,
+                             const amrex::MultiFab* rhs_etot);
     Shell::PointExchange m_outer_exchange;
     // Radiation
     Shell::Rays m_shell_rays;                        ///< shell solver: rays through the shell

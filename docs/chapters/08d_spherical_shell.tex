@@ -89,13 +89,24 @@ One coarse step from $t$ to $t+\Delta t$ proceeds as follows:
 \end{enumerate}
 The solution thus passes the interface in both directions. In smooth flows (an advected blob, an Alfv\'en wave), the errors on both grids fall with the second order of the scheme.
 
-\paragraph{Conservation.} The two grids compute the flux through the interface independently, so the mass that leaves the shell differs slightly from the mass that enters the Cartesian grid. With \key{shell.flux\_correction = 1} (the default), the difference is measured in every step, species by species, and added to the first two layers of Cartesian cells above the interface in the next one. Mass is then conserved over time. Momentum and energy are \emph{not} corrected in this way. Their fluxes on the two sides agree to the accuracy of the scheme only. \key{shell.monitor\_int}~$=m$ prints the masses that passed the interface every $m$ steps.
+\paragraph{Conservation.} The two grids compute the flux through the interface independently, so what leaves the shell differs slightly from what enters the Cartesian grid. With \key{shell.flux\_correction = 1} (the default), the difference is measured in every coarse step. It is added in the next one to the Cartesian cells within two cell widths above the interface. This is done for the mass of every species, the total momentum and the total energy. The totals are used for the last two because friction and heat exchange pass momentum and energy from one species to another.
+
+The interface of the shell is a sphere, but the first solved Cartesian cells end at a staircase of faces. Between the two lie the gaps of the cut cells. The gas in them gains momentum and energy from gravity, the Coriolis force, collisions, reactions and light, and its content changes with time. The flux through the staircase, $F_{\rm stairs}$, therefore differs from the flux through the sphere, $F_{\rm sphere}$, even in an exact solution. For any conserved quantity $U$ with the source $S$,
+\begin{equation}
+F_{\rm stairs}=F_{\rm sphere}+\sum_{\rm gaps} V\left(S-\frac{\partial U}{\partial t}\right),
+\label{eq:shell_gaps}
+\end{equation}
+where $V$ is the volume of the gap. It is negative where a solved cell reaches below the sphere. TULIP evaluates the sum in every step and subtracts it before it compares the two grids. Without it, a planet with gravity or rotation would receive a false force at the interface.
+
+The correction first scales the gas of each species in these cells to the right mass, then adds the same velocity to all of them, and finally scales their thermal energies by a common factor. In one step it changes no density or thermal energy by more than 10\,\%, and the velocity by no more than a tenth of the thermal speed. What exceeds these limits is kept for the following steps. The sum of what the shell, the Cartesian grid and the kept remainder contain is then conserved to round-off, also when the interface is refined or when the grids change. Species that do not collide share the momentum correction too, so an error of the ions reaches the neutrals; it is small and vanishes with the cell size. The magnetic flux is not corrected, because this would create a divergence of $\vec B$. The energy flux of the ambipolar super-time-stepping (\key{tulip.ambipolar\_sts}) is not included either. With \key{tulip.energy\_correction = off}, the energy is the sum of the energies of the species, without the magnetic field.
+
+\key{shell.flux\_correction = 2} corrects the mass alone, and 0 nothing. \key{shell.monitor\_int}~$=m$ prints what passed the interface every $m$ steps.
 
 \paragraph{The inner boundary.} The default \key{shell.inner\_bc = body} uses the state of \code{ProblemObstacle} below $r_{\min}$, as the Cartesian grid does. With \code{body\_flow}, only the density and the pressure come from there, and the velocity follows from the mass flux of the first cell. The usual types of Section~\ref{sec:boundaries} are also available, with the radius as the normal.
 
 \section{Radiation}
 \label{sec:shell_radiation}
-The photons still travel along $+x$. On the shell, TULIP follows the straight line through every cell from the outer edge of the shell, and integrates the density of every absorber along it. The flux of each spectral bin in the cell is the flux that arrives at the shell times the attenuation along this line. A line that meets the planet ends there, which gives the shadow. Behind the interface, the Cartesian rays continue with the flux that has crossed the shell. The rates, the heating and the photoelectrons are those of Section~\ref{sec:photo}.
+The photons still travel along $+x$. On the shell, TULIP follows the straight line through every cell from the outer edge of the shell, and integrates the density of every absorber along it. The flux of each spectral bin in the cell is the flux that arrives at the shell times the attenuation along this line. A line that meets the planet ends there, which gives the shadow. Behind the interface, the Cartesian rays continue with the flux that has crossed the shell. The flux in a Cartesian cell is an average over its face. On the shell, and for the light that passes from the shell back to the Cartesian grid, the line through the centre of the cell stands for this average, which is accurate to second order. The rates, the heating and the photoelectrons are those of Section~\ref{sec:photo}.
 
 Every MPI rank holds the densities of the absorbers of the whole shell, 8 bytes per cell and absorber. The line of the log with the photon budget counts the Cartesian grid only; a second line, \code{[photoionization, shell]}, gives the rates integrated over the shell.
 
@@ -112,17 +123,33 @@ The table gives the mass-loss rate at $t=10$, averaged over $1.85<r<2.35$, and t
  & no field & dipole & per time unit \\
 \midrule
 Cartesian grid only & 0.0730 & 0.0709 & 366 \\
-Shell, Cartesian cells of 1/16 at the interface & 0.0733 & 0.0694 & 95 \\
-Shell with twice as many columns ($n=48$) & -- & 0.0700 & -- \\
-Shell, Cartesian cells of 1/8 at the interface & 0.0721 & 0.0661 & 36 \\
+Shell, Cartesian cells of 1/16 at the interface & 0.0738 & 0.0697 & 98 \\
+Shell, Cartesian cells of 1/8 at the interface & 0.0743 & 0.0678 & 36 \\
 \bottomrule
 \end{tabular}
 \end{center}
-With the shell, the example runs 3.8 times faster. Without the field, both grids are within 1\,\% of the exact rate. With the dipole, the rates differ by 2\,\%, and by 1.3\,\% with twice as many columns.
+With the shell, the example runs 3.7 times faster. Without the field, both grids are within 1\,\% of the exact rate. With the dipole, the rates differ by 1.7\,\%.
 
-The last row shows what happens when the Cartesian cells are too large. The scale height at the interface then has only two cells. The run is ten times faster than the Cartesian one, but with the dipole its mass-loss rate is 7\,\% too low. The missing resolution is in the Cartesian grid, not in the shell: more columns hardly change this rate (0.0665).
+The last row shows what happens when the Cartesian cells are too large. The scale height at the interface then has only two cells. The run is ten times faster than the Cartesian one, but with the dipole its mass-loss rate is 4\,\% lower. The missing resolution is in the Cartesian grid, not in the shell.
 
-\paragraph{How much time the shell saves.} The gain depends on how many Cartesian levels the shell replaces, which follows from how much the scale height grows between the base and the interface. In this example it grows by a factor of 2.3, and the shell replaces one level. In a planetary atmosphere that is heated from about $10^3$ to $10^4$~K it grows more, and more levels can be left out. Each further level at the base costs the Cartesian grid more than it costs the shell, which needs only more radial cells and shorter steps. The gain should therefore be larger, but it has not been measured for more than one level. If the shell replaces no level, it saves almost nothing. The rest of the domain costs the same with and without the shell.
+\paragraph{How much time the shell saves.} The gain depends on how many Cartesian levels the shell replaces, which follows from how much the scale height grows between the base and the interface. In this example it grows by a factor of 2.3, and the shell replaces one level. In a planetary atmosphere that is heated from about $10^3$ to $10^4$~K it grows more, and more levels can be left out. Each further level at the base costs the Cartesian grid more than it costs the shell, which needs only more radial cells and shorter steps. The gain should therefore be larger, but it has not been measured for more than one level.
+
+The number of cells can be estimated beforehand. Take four cells per scale height $H$ everywhere and let $H$ grow smoothly from the base to the interface. A Cartesian cell is refined in all directions, so a layer of thickness $\mathrm{d}r$ needs $4\pi r^2\,\mathrm{d}r\,(4/H)^3$ cells or more, because the levels change by factors of two. The shell needs $4\,\mathrm{d}r/H$ cells per column, and the columns are as wide as the Cartesian cells at the interface. For the region below the interface:
+\begin{center}
+\small
+\begin{tabular}{cccccc}
+\toprule
+\multicolumn{2}{c}{Scale height $[R_{\rm p}]$} & $r_{\rm interface}$ & Cartesian & Shell & Cartesian levels \\
+base & interface & $[R_{\rm p}]$ & cells & cells & replaced \\
+\midrule
+0.11 & 0.25 & 1.5 & $4\times10^5$ & $1\times10^5$ & 1 \\
+1/50 & 0.20 & 1.5 & $2\times10^7$ & $5\times10^5$ & 3 \\
+1/100 & 0.15 & 1.5 & $1\times10^8$ & $2\times10^6$ & 3 \\
+1/200 & 0.10 & 1.3 & $6\times10^8$ & $3\times10^6$ & 4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+These are estimates, not measured runs, and the time gained is smaller than the ratio of the cells when the rest of the domain dominates. If the shell replaces no level, it saves almost nothing. The rest of the domain costs the same with and without the shell.
 
 \paragraph{With chemistry and radiation.} A second test used a hypothetical planet with six species of hydrogen and helium, their chemistry, ray-traced stellar light, tides and the Coriolis force. A dense front expands from the base through the interface. With the same Cartesian cells beyond the interface (1/16), the mean densities of hydrogen in thin layers differ by less than 5\,\% between the runs with and without the shell while the front passes. Behind it, the species that are rare there (protons and metastable helium) differ by up to 15\,\%. Ahead of it, all species agree to 0.1\,\%. With cells of 1/8, which give the scale height behind the front one to two cells, the difference reaches 25\,\% at the front. The base of this planet needs no finer cells than the interface, so at equal resolution the shell saves only about a tenth of the time.
 
@@ -142,6 +169,7 @@ The shell was compared with exact solutions and with the Cartesian grid:
     \item On the shell alone: uniform flow, an isothermal and a polytropic atmosphere, an advected blob, a circularly polarized Alfv\'en wave, a steady transonic wind, and a flux tube.
     \item Coupled to the Cartesian grid: the same flows across the interface, with refined regions that move through it, with reflecting planes, with and without sub-cycling, and with restarts on another number of ranks.
     \item The local physics: 19 combinations of collisions, reactions, cooling, electron models, trace species, the Lorentz split, the dual energy and the Coriolis force give the same result in a cell of the shell as in a Cartesian cell, to round-off.
+    \item Conservation: closed boxes with one and several species, magnetic field, collisions, reactions, electrons and refined interfaces. The total mass, momentum and energy stay constant to round-off.
     \item The transport: a flow with 18 combinations of these options on both grids. The two solutions approach each other as the cells become smaller.
-    \item Radiation: the attenuation along rays against exact columns, and ionization fronts against the Cartesian grid.
+    \item Radiation: the attenuation along rays against exact columns, and ionization fronts against the Cartesian grid. The photon budget of a steep atmosphere (scale height 1/20 at the base, opaque there): with 96 radial cells and $n=64$, the photons absorbed in the shell differ by 0.01\,\% from the exact integral, and by less than 0.2\,\% at any angle to the star.
 \end{itemize}

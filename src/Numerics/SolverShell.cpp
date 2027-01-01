@@ -9,12 +9,13 @@
  * One coarse step from t to t + dt (coupleShell, then the step of the Cartesian hierarchy):
  *   1. the Cartesian solution at t is interpolated to the ghost cells of the shell beyond r_max; within the step these are
  *      extrapolated linearly in time from the last two exchanges;
- *   2. the difference between the mass that left the shell and the mass that entered the Cartesian grid through the interface in the
- *      previous step is added, species by species, to the first two layers of Cartesian cells above the interface;
+ *   2. the differences between what left the shell and what entered the Cartesian grid through the interface in the previous step (mass
+ *      of every species, total momentum, total energy) are added to the first two layers of Cartesian cells above the interface;
  *   3. the shell advances to t + dt with its own time steps;
  *   4. the Cartesian cells below the interface take the shell solution, interpolated linearly in time between t and t + dt.
  */
 #include "src/Numerics/SolverDetail.H"
+#include <map>
 #include <AMReX_VisMF.H>
 #include <cstring>
 #include <iostream>
@@ -63,6 +64,9 @@ void AmrMultifluidSolver::createShell() {
 void AmrMultifluidSolver::initShell(const std::string &) {}
 void AmrMultifluidSolver::evolveShellAlone(Real, int) {}
 void AmrMultifluidSolver::coupleShell(Real, Real) {}
+void AmrMultifluidSolver::closeInterfaceStep() {}
+void AmrMultifluidSolver::addInterfaceRegion(Real) {}
+std::vector<Real> AmrMultifluidSolver::gapContent(int) { return {}; }
 int AmrMultifluidSolver::advanceShellTo(Real) { return 0; }
 void AmrMultifluidSolver::applyShellState(int, Real) {}
 void AmrMultifluidSolver::accumulateInterfaceFlux(int, Real, const FaceFluxData &) {}
@@ -608,7 +612,7 @@ void AmrMultifluidSolver::createShell() {
       amrex::Abort("Tulip: shell.r_max is too close to shell.r_interface: the shell must reach sqrt(3) Cartesian cells (" +
                    std::to_string(std::sqrt(3.0) * h) + ") beyond the interface");
     }
-    m_coupling.correct = (correct != 0);
+    m_coupling.correct = correct;
     S.m_interface_radius = ri;
   }
   if (m_physics_config.has_obstacle) {
@@ -630,8 +634,8 @@ void AmrMultifluidSolver::createShell() {
   }
   setupShellRadiation(geom[m_coupling.interface_level].CellSize(1));
   const int ns = m_state.registry().numSpecies();
-  S.m_shell_passed.assign(ns, 0.0);
-  for (auto *v : {&m_coupling.passed, &m_coupling.entered, &m_coupling.debt, &m_coupling.sum_passed, &m_coupling.sum_entered}) v->assign(ns, 0.0);
+  S.m_shell_passed.assign(ns + 4, 0.0);
+  for (auto *v : {&m_coupling.passed, &m_coupling.entered, &m_coupling.debt, &m_coupling.sum_passed, &m_coupling.sum_entered}) v->assign(ns + 4, 0.0);
   const auto g = S.m_shell_grid->data();
   amrex::Print() << "Spherical shell: 6 x " << n << " x " << n << " x " << nr << " cells, " << r_min << " <= r <= " << r_max << ", radial cells "
                  << g.rf[1] - g.rf[0] << " to " << g.rf[nr] - g.rf[nr - 1] << (m_shell_alone ? ", alone" : ", coupled at r = " + std::to_string(m_coupling.r_interface))
@@ -656,10 +660,16 @@ void AmrMultifluidSolver::initShell(const std::string &restart_file) {
   if (!restart_file.empty() && amrex::FileExists(restart_file + "/shell/Header")) {
     S.readShellState(restart_file + "/shell");
     std::ifstream is(restart_file + "/shell/coupling");
-    std::string a;
-    for (auto *v : {&m_coupling.passed, &m_coupling.entered, &m_coupling.debt, &m_coupling.sum_passed, &m_coupling.sum_entered})
-      for (auto &q : *v) { is >> a; q = std::strtod(a.c_str(), nullptr); }
-    if (is.fail()) amrex::Abort("Tulip: cannot read " + restart_file + "/shell/coupling");
+    std::string a, line;
+    bool good = true;   // a line of a file without momentum and energy ends after the species: these start at zero
+    for (auto *v : {&m_coupling.passed, &m_coupling.entered, &m_coupling.debt, &m_coupling.sum_passed, &m_coupling.sum_entered}) {
+      good = good && std::getline(is, line);
+      std::istringstream ls(line);
+      int n = 0;
+      for (auto &q : *v) { q = 0.0; if (ls >> a) { q = std::strtod(a.c_str(), nullptr); ++n; } }
+      good = good && (n == static_cast<int>(v->size()) || n == m_state.registry().numSpecies());
+    }
+    if (!good) amrex::Abort("Tulip: cannot read " + restart_file + "/shell/coupling");
     Shell::EntranceMap &L = S.m_shell_light;
     if (L.nb > 0) {
       const std::string name = restart_file + "/shell/light";
@@ -1144,12 +1154,32 @@ void AmrMultifluidSolver::coveredTransmission(int lev, Real time, amrex::MultiFa
 }
 
 // =====================================================================================================================
-// Mass flux through the interface
+// Fluxes through the interface: mass of every species, total momentum, total energy
 // =====================================================================================================================
+
+/**
+ * @brief Conserved fluxes through a face: the mass of every species, the total momentum (gas, Maxwell stress, electron pressure) and the
+ * total energy (gas, electron enthalpy, Poynting flux). Without the energy correction the species energies are not tied to the field:
+ * then the energy of the species alone. Only totals of momentum and energy: friction and heat exchange move both between the species.
+ */
+static void conservedFlux(const amrex::Array4<const Real> &F, int i, int j, int k, int ns, const FluxLayout &lay, bool total_energy, Real *q) {
+  for (int c = 0; c < 4; ++c) q[ns + c] = 0.0;
+  for (int s = 0; s < ns; ++s) {
+    q[s] = F(i, j, k, lay.species(s) + D_INDEX);
+    for (int c = 0; c < 3; ++c) {
+      q[ns + c] += F(i, j, k, lay.species(s) + MX_INDEX + c);
+      if (lay.nps > 0) q[ns + c] += F(i, j, k, lay.pstress(s) + c);
+    }
+    q[ns + 3] += F(i, j, k, lay.species(s) + ENG_INDEX);
+  }
+  for (int c = 0; c < 3; ++c) q[ns + c] += F(i, j, k, lay.maxwell() + c) + F(i, j, k, lay.pe() + c);
+  if (total_energy) q[ns + 3] += F(i, j, k, lay.poynting()) + F(i, j, k, lay.enthalpy());
+}
 
 void AmrMultifluidSolver::accumulateInterfaceFlux(int lev, Real w_dt, const FaceFluxData &ff) {
   const int ns = m_state.registry().numSpecies();
   const FluxLayout lay = fluxLayout();
+  const bool poynting = (m_energy_correction != EnergyCorrection::Off);
   amrex::Gpu::streamSynchronize();
   if (m_is_shell) {
     if (!(m_interface_radius > 0.0)) return;
@@ -1161,10 +1191,12 @@ void AmrMultifluidSolver::accumulateInterfaceFlux(int lev, Real w_dt, const Face
       auto F = ff.flux[0].const_array(mfi);
       amrex::Box b = mfi.validbox();
       b.setRange(0, i, 1);
-      for (int s = 0; s < ns; ++s) {
-        const int c = lay.species(s) + D_INDEX;
-        amrex::LoopOnCpu(b, [&](int, int j, int k) { m_shell_passed[s] += w_dt * ((1.0 - f) * F(i, j, k, c) + f * F(i + 1, j, k, c)); });
-      }
+      amrex::LoopOnCpu(b, [&](int, int j, int k) {
+        Real a[kMaxSpecies + 4], c[kMaxSpecies + 4];
+        conservedFlux(F, i, j, k, ns, lay, poynting, a);
+        conservedFlux(F, i + 1, j, k, ns, lay, poynting, c);
+        for (int q = 0; q < ns + 4; ++q) m_shell_passed[q] += w_dt * ((1.0 - f) * a[q] + f * c[q]);
+      });
     }
     return;
   }
@@ -1207,7 +1239,9 @@ void AmrMultifluidSolver::accumulateInterfaceFlux(int lev, Real w_dt, const Face
           }
           const int fi = i + side * (d == 0), fj = j + side * (d == 1), fk = k + side * (d == 2);
           const Real w = (me ? 1.0 : -1.0) * w_dt * sg * vol / mt.dx[d];   // positive: from below to above
-          for (int s = 0; s < ns; ++s) m_coupling.entered[s] += w * F[d](fi, fj, fk, lay.species(s) + D_INDEX);
+          Real v[kMaxSpecies + 4];
+          conservedFlux(F[d], fi, fj, fk, ns, lay, poynting, v);
+          for (int q = 0; q < ns + 4; ++q) m_coupling.entered[q] += w * v[q];
         }
       }
     });
@@ -1215,76 +1249,303 @@ void AmrMultifluidSolver::accumulateInterfaceFlux(int lev, Real w_dt, const Face
 }
 
 /**
- * @brief The mass that left the shell through the interface but did not enter the Cartesian grid (its first faces form a staircase
- * and reconstruct the state on their own) is added to the cells with r_i <= r < r_i + 2 dx of the finest level there: all conserved
- * variables of species s are multiplied by 1 + dm_s / M_s, which keeps its velocity and temperature, and T_e. A step changes a species
- * by 10 % at most (numerical threshold); what is left over is added in the following steps.
+ * The sphere r_i and the staircase of Cartesian faces that stands for it enclose thin gaps. The part of a covered cell above the sphere (+)
+ * belongs to neither grid, the part of another cell below it (-) to both. With V their volumes, the flux through the staircase is that
+ * through the sphere plus the signed sum over the gaps of S V - d(U V)/dt, S the sources. `entered` leaves this sum out:
+ *   - the content U V is taken at the start and at the end of the coarse step (coupleShell, closeInterfaceStep), a function of the state;
+ *   - the sources of the fluid step are dU/dt + div F of the assembled right-hand side, zero to round-off without forces (accumulateGapSource);
+ *   - those of the stiff step are the change of the content over it (gapContent before and after), for which it also integrates the
+ *     covered cells of the gap (buildStiffSkipMask).
+ */
+void AmrMultifluidSolver::refreshGap(int lev) {
+  if (static_cast<int>(m_coupling.gap.size()) <= lev) m_coupling.gap.resize(max_level + 1);
+  Shell::GapCells &G = m_coupling.gap[lev];
+  const auto &ba = m_state.magneticField(lev).boxArray();
+  const auto &dm = m_state.magneticField(lev).DistributionMap();
+  const bool has_fine = lev < finest_level;
+  const amrex::BoxArray fba = has_fine ? boxArray(lev + 1) : amrex::BoxArray();
+  if (G.ba == ba && G.dm == dm && G.fine == fba) return;
+  G.ba = ba; G.dm = dm; G.fine = fba;
+  G.cells.clear();
+  const CellMetric mt = cellMetric(lev);
+  const Real ri = m_coupling.r_interface, rc2 = mt.r_cover * mt.r_cover, vol = mt.dx[0] * mt.dx[1] * mt.dx[2];
+  const Real reach = 0.5 * std::sqrt(mt.dx[0] * mt.dx[0] + mt.dx[1] * mt.dx[1] + mt.dx[2] * mt.dx[2]);
+  amrex::iMultiFab fine;
+  if (has_fine) fine = amrex::makeFineMask(ba, dm, fba, refRatio(lev), 1, 0);
+  constexpr int m = 6;   // sub-cells per direction for the volume of the part of a cell (numerical choice)
+  for (amrex::MFIter mfi(m_state.magneticField(lev)); mfi.isValid(); ++mfi) {
+    auto fm = has_fine ? fine.const_array(mfi) : amrex::Array4<const int>{};
+    amrex::LoopOnCpu(mfi.validbox(), [&](int i, int j, int k) {
+      Real x, y, z;
+      mt.center(i, j, k, x, y, z);
+      const Real r2 = x * x + y * y + z * z;
+      if (std::abs(std::sqrt(r2) - ri) >= reach || (has_fine && !fm(i, j, k))) return;
+      const bool covered = r2 < rc2;
+      int other = 0;
+      for (int c = 0; c < m; ++c) for (int b = 0; b < m; ++b) for (int a = 0; a < m; ++a) {
+        const Real X = x + ((a + 0.5) / m - 0.5) * mt.dx[0], Y = y + ((b + 0.5) / m - 0.5) * mt.dx[1], Z = z + ((c + 0.5) / m - 0.5) * mt.dx[2];
+        other += ((X * X + Y * Y + Z * Z < ri * ri) != covered);
+      }
+      if (other > 0) G.cells.push_back({mfi.index(), i, j, k, (covered ? 1.0 : -1.0) * vol * other / Real(m * m * m)});
+    });
+  }
+}
+
+/// q += w * (mass of every species, total momentum, total energy) of a cell of level lev
+void AmrMultifluidSolver::addCellContent(int lev, int box, int i, int j, int k, Real w, std::vector<Real> &q) const {
+  const int ns = m_state.registry().numSpecies();
+  SpeciesConsArrays u{};
+  for (int s = 0; s < ns; ++s) {
+    u[s] = m_state.speciesConserved(lev, s).const_array(box);
+    q[s] += w * u[s](i, j, k, D_INDEX);
+    for (int d = 0; d < 3; ++d) q[ns + d] += w * u[s](i, j, k, MX_INDEX + d);
+    q[ns + 3] += w * u[s](i, j, k, ENG_INDEX);
+  }
+  if (m_energy_correction == EnergyCorrection::Off) return;   // the energies are not tied to the field (conservedFlux)
+  const auto b = m_state.magneticField(lev).const_array(box);
+  for (int d = 0; d < 3; ++d) q[ns + 3] += 0.5 * w * b(i, j, k, BX_INDEX + d) * b(i, j, k, BX_INDEX + d);
+  if (m_electrons_evolved) {
+    const SampleState S = sampleState(m_state.registry(), m_electrons_evolved, m_gamma_e, dualSelect());
+    const Real n = electronDensityAt(u, ns, S.qm, i, j, k);
+    if (n > 0.0) q[ns + 3] += w * electronPressureFromEntropy(m_state.electronEntropy(lev).const_array(box)(i, j, k, 0), n, S.gamma_e) / (S.gamma_e - 1.0);
+  }
+}
+
+/// Signed sum over the gap cells of level lev on this rank
+std::vector<Real> AmrMultifluidSolver::gapContent(int lev) {
+  refreshGap(lev);
+  amrex::Gpu::streamSynchronize();
+  std::vector<Real> q(m_coupling.entered.size(), 0.0);
+  for (const auto &c : m_coupling.gap[lev].cells) addCellContent(lev, c.box, c.i, c.j, c.k, c.w, q);
+  return q;
+}
+
+/**
+ * @brief entered += sign * (content above the sphere of the coarsest cells that the sphere cuts, summed over the finest cells in them).
+ * Called before (-1) and after (+1) a regrid: other cells at the interface stand for another staircase, and interpolated values do not keep
+ * the content of the part above the sphere. The difference is returned like a flux difference.
+ */
+void AmrMultifluidSolver::addInterfaceRegion(Real sign) {
+  amrex::Gpu::streamSynchronize();
+  std::vector<Real> q(m_coupling.entered.size(), 0.0);
+  const CellMetric m0 = cellMetric(0);
+  const Real ri = m_coupling.r_interface;
+  amrex::IntVect rr(1);
+  for (int lev = 0; lev <= finest_level; ++lev) {
+    if (lev > 0) rr *= refRatio(lev - 1);
+    refreshGap(lev);
+    std::map<std::array<int, 4>, Real> cut;
+    for (const auto &g : m_coupling.gap[lev].cells) cut[{g.box, g.i, g.j, g.k}] = g.w;
+    const CellMetric mt = cellMetric(lev);
+    const Real vol = mt.dx[0] * mt.dx[1] * mt.dx[2];
+    const bool has_fine = lev < finest_level;
+    amrex::iMultiFab fine;
+    if (has_fine) fine = amrex::makeFineMask(boxArray(lev), DistributionMap(lev), boxArray(lev + 1), refRatio(lev), 1, 0);
+    for (amrex::MFIter mfi(m_state.magneticField(lev)); mfi.isValid(); ++mfi) {
+      auto fm = has_fine ? fine.const_array(mfi) : amrex::Array4<const int>{};
+      amrex::LoopOnCpu(mfi.validbox(), [&](int i, int j, int k) {
+        if (has_fine && !fm(i, j, k)) return;
+        Real x, y, z;
+        m0.center(amrex::coarsen(i, rr[0]), amrex::coarsen(j, rr[1]), amrex::coarsen(k, rr[2]), x, y, z);
+        Real near = 0.0, far = 0.0;   // squared distances of the nearest and the farthest point of the coarsest cell
+        const Real X[3] = {std::abs(x), std::abs(y), std::abs(z)};
+        for (int d = 0; d < 3; ++d) {
+          near += amrex::max(X[d] - 0.5 * m0.dx[d], Real(0.0)) * amrex::max(X[d] - 0.5 * m0.dx[d], Real(0.0));
+          far += (X[d] + 0.5 * m0.dx[d]) * (X[d] + 0.5 * m0.dx[d]);
+        }
+        if (near >= ri * ri || far <= ri * ri) return;
+        mt.center(i, j, k, x, y, z);
+        const bool covered = x * x + y * y + z * z < mt.r_cover * mt.r_cover;
+        const auto it = cut.find({mfi.index(), i, j, k});
+        const Real w = (covered ? Real(0.0) : vol) + (it != cut.end() ? it->second : Real(0.0));
+        if (w > 0.0) addCellContent(lev, mfi.index(), i, j, k, w, q);
+      });
+    }
+  }
+  for (std::size_t c = 0; c < q.size(); ++c) m_coupling.entered[c] += sign * q[c];
+}
+
+/// entered += sign * (content of the gaps of all levels)
+void AmrMultifluidSolver::addGapContent(Real sign) {
+  for (int lev = 0; lev <= finest_level; ++lev) {
+    const std::vector<Real> q = gapContent(lev);
+    for (std::size_t c = 0; c < q.size(); ++c) m_coupling.entered[c] += sign * q[c];
+  }
+}
+
+void AmrMultifluidSolver::closeInterfaceStep() { addGapContent(1.0); }
+
+void AmrMultifluidSolver::accumulateGapSource(int lev, Real w_dt, const FaceFluxData &ff, const amrex::Vector<amrex::MultiFab> &rhs_species,
+                                              const amrex::MultiFab *rhs_etot) {
+  refreshGap(lev);
+  const int ns = m_state.registry().numSpecies();
+  const FluxLayout lay = fluxLayout();
+  const CellMetric mt = cellMetric(lev);
+  amrex::Gpu::streamSynchronize();
+  for (const auto &c : m_coupling.gap[lev].cells) {
+    const int i = c.i, j = c.j, k = c.k;
+    std::vector<Real> S(ns + 4, 0.0);
+    for (int s = 0; s < ns; ++s) {
+      const auto rh = rhs_species[s].const_array(c.box);
+      S[s] = rh(i, j, k, D_INDEX);
+      for (int d = 0; d < 3; ++d) S[ns + d] += rh(i, j, k, MX_INDEX + d);
+      if (!rhs_etot) S[ns + 3] += rh(i, j, k, ENG_INDEX);
+    }
+    if (rhs_etot) S[ns + 3] = rhs_etot->const_array(c.box)(i, j, k);
+    for (int d = 0; d < 3; ++d) {
+      const auto F = ff.flux[d].const_array(c.box);
+      Real lo[kMaxSpecies + 4], hi[kMaxSpecies + 4];
+      conservedFlux(F, i, j, k, ns, lay, rhs_etot != nullptr, lo);
+      conservedFlux(F, i + (d == 0), j + (d == 1), k + (d == 2), ns, lay, rhs_etot != nullptr, hi);
+      for (int q = 0; q < ns + 4; ++q) S[q] += (hi[q] - lo[q]) / mt.dx[d];
+    }
+    for (int q = 0; q < ns + 4; ++q) m_coupling.entered[q] -= w_dt * c.w * S[q];
+  }
+}
+
+/**
+ * @brief What left the shell through the interface but did not enter the Cartesian grid (its first faces form a staircase and reconstruct
+ * the state on their own) is added to the cells with r_i <= r < r_i + 2 dx, dx of the level of the cell:
+ *   1. mass: all conserved variables of species s times 1 + dm_s / M_s, which keeps its velocity and temperature, and T_e;
+ *   2. total momentum: the same velocity change dP / M for all species;
+ *   3. total energy: all thermal energies, electrons included, times 1 + dE / E_th.
+ * Momentum and energy that step 1 brings, and the kinetic energy of step 2, are taken off the debt first. A step changes a species or the
+ * thermal energy by 10 % and the velocity by 0.1 sqrt(E_th / M) at most (numerical thresholds); the rest is added in the following steps.
  */
 void AmrMultifluidSolver::correctInterfaceFlux() {
-  const int ns = m_state.registry().numSpecies();
+  const int ns = m_state.registry().numSpecies(), nq = ns + 4;
   Shell::Coupling &C = m_coupling;
   Real copies = 1.0;   // a domain bounded by reflective planes through the centre holds a part of the sphere
+  bool mirror[3] = {false, false, false};
   for (int d = 0; d < 3; ++d)
     for (int side = 0; side < 2; ++side)
-      if (m_bc_type[d][side] == BoundaryType::Reflective && std::abs(side ? geom[0].ProbHi(d) : geom[0].ProbLo(d)) < 1.0e-10 * geom[0].CellSize(d)) copies *= 2.0;
+      if (m_bc_type[d][side] == BoundaryType::Reflective && std::abs(side ? geom[0].ProbHi(d) : geom[0].ProbLo(d)) < 1.0e-10 * geom[0].CellSize(d)) { copies *= 2.0; mirror[d] = true; }
   C.passed = m_shell->m_shell_passed;
-  amrex::ParallelDescriptor::ReduceRealSum(C.passed.data(), ns);
-  amrex::ParallelDescriptor::ReduceRealSum(C.entered.data(), ns);
-  for (int s = 0; s < ns; ++s) {
-    C.entered[s] *= copies;
-    C.sum_passed[s] += C.passed[s]; C.sum_entered[s] += C.entered[s];
-    C.debt[s] += C.passed[s] - C.entered[s];
-    C.passed[s] = 0.0; C.entered[s] = 0.0;
-    m_shell->m_shell_passed[s] = 0.0;
+  amrex::ParallelDescriptor::ReduceRealSum(C.passed.data(), nq);
+  amrex::ParallelDescriptor::ReduceRealSum(C.entered.data(), nq);
+  for (int d = 0; d < 3; ++d) if (mirror[d]) C.passed[ns + d] = C.entered[ns + d] = 0.0;   // cancelled by the mirror image
+  for (int q = 0; q < nq; ++q) {
+    C.entered[q] *= copies;
+    C.sum_passed[q] += C.passed[q]; C.sum_entered[q] += C.entered[q];
+    C.debt[q] += C.passed[q] - C.entered[q];
+    C.passed[q] = 0.0; C.entered[q] = 0.0;
+    m_shell->m_shell_passed[q] = 0.0;
   }
-  if (!C.correct) return;
-  const Real ri = C.r_interface, r1 = ri + 2.0 * geom[C.interface_level].CellSize(0);
-  std::vector<Real> mass(ns, 0.0), fac(ns, 1.0);
-  std::vector<amrex::iMultiFab> fine(finest_level + 1);
-  for (int lev = 0; lev < finest_level; ++lev)
-    fine[lev] = amrex::makeFineMask(boxArray(lev), DistributionMap(lev), boxArray(lev + 1), refRatio(lev), 1, 0);
+  if (C.correct == 0) return;
+  const Real ri = C.r_interface;
   const SampleState S = sampleState(m_state.registry(), m_electrons_evolved, m_gamma_e, dualSelect());
   amrex::Gpu::streamSynchronize();
-  auto forCells = [&](auto &&body) {
-    for (int lev = 0; lev <= finest_level; ++lev) {
-      const CellMetric mt = cellMetric(lev);
-      const Real vol = mt.dx[0] * mt.dx[1] * mt.dx[2] * copies;
-      for (amrex::MFIter mfi(m_state.magneticField(lev)); mfi.isValid(); ++mfi) {
-        SpeciesRhsArrays u{};
-        for (int s = 0; s < ns; ++s) u[s] = m_state.speciesConserved(lev, s).array(mfi);
-        auto ee = m_electrons_evolved ? m_state.electronEntropy(lev).array(mfi) : amrex::Array4<Real>{};
-        auto fm = (lev < finest_level) ? fine[lev].const_array(mfi) : amrex::Array4<const int>{};
-        amrex::LoopOnCpu(mfi.validbox(), [&](int i, int j, int k) {
-          Real x, y, z;
-          mt.center(i, j, k, x, y, z);
-          const Real r2 = x * x + y * y + z * z;
-          if (r2 < ri * ri || r2 >= r1 * r1 || (lev < finest_level && !fm(i, j, k))) return;
-          body(u, ee, i, j, k, vol);
-        });
+  struct Cell { SpeciesRhsArrays u; amrex::Array4<Real> ee; int i, j, k; Real vol; };
+  std::vector<Cell> cells;
+  for (int lev = 0; lev <= finest_level; ++lev) {
+    const CellMetric mt = cellMetric(lev);
+    refreshGap(lev);
+    amrex::iMultiFab fine;
+    if (lev < finest_level) fine = amrex::makeFineMask(boxArray(lev), DistributionMap(lev), boxArray(lev + 1), refRatio(lev), 1, 0);
+    for (amrex::MFIter mfi(m_state.magneticField(lev)); mfi.isValid(); ++mfi) {
+      Cell c{};
+      for (int s = 0; s < ns; ++s) c.u[s] = m_state.speciesConserved(lev, s).array(mfi);
+      if (m_electrons_evolved) c.ee = m_state.electronEntropy(lev).array(mfi);
+      const Real vol = mt.dx[0] * mt.dx[1] * mt.dx[2], r1 = ri + 2.0 * mt.dx[0];   // two cells of the level
+      std::map<std::array<int, 3>, Real> cut;   // a cell cut by the sphere counts with its part above it
+      for (const auto &g : C.gap[lev].cells) if (g.box == mfi.index() && g.w < 0.0) cut[{g.i, g.j, g.k}] = g.w;
+      auto fm = (lev < finest_level) ? fine.const_array(mfi) : amrex::Array4<const int>{};
+      amrex::LoopOnCpu(mfi.validbox(), [&](int i, int j, int k) {
+        Real x, y, z;
+        mt.center(i, j, k, x, y, z);
+        const Real r2 = x * x + y * y + z * z;
+        if (r2 < ri * ri || r2 >= r1 * r1 || (lev < finest_level && !fm(i, j, k))) return;
+        c.i = i; c.j = j; c.k = k;
+        const auto it = cut.find({i, j, k});
+        c.vol = (vol + (it != cut.end() ? it->second : Real(0.0))) * copies;
+        cells.push_back(c);
+      });
+    }
+  }
+  auto thermal = [&](const amrex::Array4<Real> &u, int i, int j, int k) {
+    const Real ke = 0.5 * (u(i, j, k, MX_INDEX) * u(i, j, k, MX_INDEX) + u(i, j, k, MY_INDEX) * u(i, j, k, MY_INDEX) + u(i, j, k, MZ_INDEX) * u(i, j, k, MZ_INDEX)) / u(i, j, k, D_INDEX);
+    return amrex::max(thermalEnergy(u(i, j, k, ENG_INDEX), ke, m_dual_energy ? u(i, j, k, DUAL_INDEX) : Real(0.0), S.dsel), Real(0.0));
+  };
+  // of all these cells: mass of every species, momentum, energy, and the thermal energy
+  auto totals = [&]() {
+    std::vector<Real> t(nq + 1, 0.0);
+    for (const Cell &c : cells) {
+      for (int s = 0; s < ns; ++s) {
+        const auto &u = c.u[s];
+        if (!(u(c.i, c.j, c.k, D_INDEX) > 0.0)) continue;
+        t[s] += u(c.i, c.j, c.k, D_INDEX) * c.vol;
+        for (int q = 0; q < 3; ++q) t[ns + q] += u(c.i, c.j, c.k, MX_INDEX + q) * c.vol;
+        t[ns + 3] += u(c.i, c.j, c.k, ENG_INDEX) * c.vol;
+        t[nq] += thermal(u, c.i, c.j, c.k) * c.vol;
+      }
+      if (S.electrons) {
+        const Real n = electronDensityAt(c.u, ns, S.qm, c.i, c.j, c.k);
+        const Real e = (n > 0.0) ? electronPressureFromEntropy(c.ee(c.i, c.j, c.k, 0), n, S.gamma_e) / (S.gamma_e - 1.0) * c.vol : Real(0.0);
+        t[ns + 3] += e; t[nq] += e;
       }
     }
+    amrex::ParallelDescriptor::ReduceRealSum(t.data(), nq + 1);
+    for (int d = 0; d < 3; ++d) if (mirror[d]) t[ns + d] = 0.0;
+    return t;
   };
-  forCells([&](SpeciesRhsArrays &u, amrex::Array4<Real> &, int i, int j, int k, Real vol) {
-    for (int s = 0; s < ns; ++s) mass[s] += amrex::max(u[s](i, j, k, D_INDEX), Real(0.0)) * vol; });
-  amrex::ParallelDescriptor::ReduceRealSum(mass.data(), ns);
+  auto clip = [](Real v) { return amrex::max(Real(-0.1), amrex::min(Real(0.1), v)); };
+  std::vector<Real> t0 = totals();
+  // 1. mass
+  std::vector<Real> fac(ns, 1.0);
   for (int s = 0; s < ns; ++s) {
-    if (!(mass[s] > 0.0)) continue;
-    const Real e = amrex::max(Real(-0.1), amrex::min(Real(0.1), C.debt[s] / mass[s]));
+    if (!(t0[s] > 0.0)) continue;
+    const Real e = clip(C.debt[s] / t0[s]);
     fac[s] = 1.0 + e;
-    C.debt[s] -= e * mass[s];
+    C.debt[s] -= e * t0[s];
   }
-  forCells([&](SpeciesRhsArrays &u, amrex::Array4<Real> &ee, int i, int j, int k, Real) {
+  for (const Cell &c : cells) {
     Real T_e = 0.0;
     if (S.electrons) {
-      const Real n = electronDensityAt(u, ns, S.qm, i, j, k);
-      T_e = (n > 0.0) ? electronPressureFromEntropy(ee(i, j, k, 0), n, S.gamma_e) / n : Real(0.0);
+      const Real n = electronDensityAt(c.u, ns, S.qm, c.i, c.j, c.k);
+      T_e = (n > 0.0) ? electronPressureFromEntropy(c.ee(c.i, c.j, c.k, 0), n, S.gamma_e) / n : Real(0.0);
     }
-    for (int s = 0; s < ns; ++s) if (u[s](i, j, k, D_INDEX) > 0.0) for (int c = 0; c < NUM_FLUID_VARS; ++c) u[s](i, j, k, c) *= fac[s];
+    for (int s = 0; s < ns; ++s) if (c.u[s](c.i, c.j, c.k, D_INDEX) > 0.0) for (int q = 0; q < NUM_FLUID_VARS; ++q) c.u[s](c.i, c.j, c.k, q) *= fac[s];
     if (S.electrons) {
-      const Real n = electronDensityAt(u, ns, S.qm, i, j, k);
-      ee(i, j, k, 0) = electronEntropyFromPressure(n * T_e, n, S.gamma_e);
+      const Real n = electronDensityAt(c.u, ns, S.qm, c.i, c.j, c.k);
+      c.ee(c.i, c.j, c.k, 0) = electronEntropyFromPressure(n * T_e, n, S.gamma_e);
     }
-  });
+  }
+  if (C.correct == 2) { for (int q = ns; q < nq; ++q) C.debt[q] = 0.0; return; }   // mass alone
+  std::vector<Real> t1 = totals();
+  for (int q = ns; q < nq; ++q) C.debt[q] -= t1[q] - t0[q];
+  // 2. momentum
+  Real M = 0.0, du[3], size = 0.0;
+  for (int s = 0; s < ns; ++s) M += t1[s];
+  if (!(M > 0.0) || !(t1[nq] > 0.0)) return;
+  for (int d = 0; d < 3; ++d) { du[d] = C.debt[ns + d] / M; size += du[d] * du[d]; }
+  const Real limit = 0.1 * std::sqrt(t1[nq] / M), f = (std::sqrt(size) > limit) ? limit / std::sqrt(size) : Real(1.0);
+  for (int d = 0; d < 3; ++d) { du[d] *= f; C.debt[ns + d] -= du[d] * M; }
+  for (const Cell &c : cells) {
+    for (int s = 0; s < ns; ++s) {
+      const auto &u = c.u[s];
+      const Real rho = u(c.i, c.j, c.k, D_INDEX);
+      if (!(rho > 0.0)) continue;
+      for (int d = 0; d < 3; ++d) {
+        u(c.i, c.j, c.k, ENG_INDEX) += u(c.i, c.j, c.k, MX_INDEX + d) * du[d] + 0.5 * rho * du[d] * du[d];
+        u(c.i, c.j, c.k, MX_INDEX + d) += rho * du[d];
+      }
+    }
+  }
+  // 3. energy
+  const std::vector<Real> t2 = totals();
+  C.debt[ns + 3] -= t2[ns + 3] - t1[ns + 3];
+  const Real e = clip(C.debt[ns + 3] / t2[nq]);
+  C.debt[ns + 3] -= e * t2[nq];
+  for (const Cell &c : cells) {
+    for (int s = 0; s < ns; ++s) {
+      const auto &u = c.u[s];
+      if (!(u(c.i, c.j, c.k, D_INDEX) > 0.0)) continue;
+      const Real th = e * thermal(u, c.i, c.j, c.k);
+      u(c.i, c.j, c.k, ENG_INDEX) += th;
+      if (m_dual_energy) u(c.i, c.j, c.k, DUAL_INDEX) *= 1.0 + e;
+    }
+    if (S.electrons) c.ee(c.i, c.j, c.k, 0) *= 1.0 + e;
+  }
 }
 
 void AmrMultifluidSolver::coupleShell(Real time, Real dt) {
@@ -1298,8 +1559,10 @@ void AmrMultifluidSolver::coupleShell(Real time, Real dt) {
   Shell::Coupling &C = m_coupling;
   if (m_shell_monitor > 0 && m_step_count % m_shell_monitor == 0) {
     amrex::Print().SetPrecision(8) << "SHELL t " << time;
+    const int ns = m_state.registry().numSpecies();
+    const char *total[4] = {"momentum_x", "momentum_y", "momentum_z", "energy"};
     for (int s = 0; s < static_cast<int>(C.debt.size()); ++s)
-      amrex::Print().SetPrecision(8) << " | " << m_state.registry().getSpecies(s).name << " passed " << C.sum_passed[s] << " entered " << C.sum_entered[s] << " debt " << C.debt[s];
+      amrex::Print().SetPrecision(8) << " | " << (s < ns ? std::string(m_state.registry().getSpecies(s).name) : std::string(total[s - ns])) << " passed " << C.sum_passed[s] << " entered " << C.sum_entered[s] << " debt " << C.debt[s];
     amrex::Print() << "\n";
   }
   for (int lev = 0; lev <= finest_level; ++lev) {
@@ -1311,6 +1574,7 @@ void AmrMultifluidSolver::coupleShell(Real time, Real dt) {
   m_shell_substeps = m_shell->advanceShellTo(time + dt);
   C.t[1] = time + dt;
   shellToCovered(1);
+  addGapContent(-1.0);   // the state is still that of the start of the step
 }
 
 /// Advances only the shell. The output is written by the Cartesian solver, as in a coupled run (restart included).
@@ -1354,8 +1618,8 @@ void AmrMultifluidSolver::writeShellState(const std::string &dir) const {
   if (!m_shell_alone) for (int q = 0; q < 2; ++q) amrex::VisMF::Write(S.m_shell_outer[q], dir + "/outer_" + std::to_string(q));
   Shell::Coupling C = m_coupling;
   std::vector<Real> passed = S.m_shell_passed;
-  amrex::ParallelDescriptor::ReduceRealSum(passed.data(), ns);
-  amrex::ParallelDescriptor::ReduceRealSum(C.entered.data(), ns);
+  amrex::ParallelDescriptor::ReduceRealSum(passed.data(), static_cast<int>(passed.size()));
+  amrex::ParallelDescriptor::ReduceRealSum(C.entered.data(), static_cast<int>(C.entered.size()));
   if (!amrex::ParallelDescriptor::IOProcessor()) return;
   {
     std::ofstream os(dir + "/coupling");

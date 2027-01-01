@@ -843,7 +843,21 @@ amrex::iMultiFab AmrMultifluidSolver::buildStiffSkipMask(int lev) const {
       });
     }
   }
+#if (AMREX_SPACEDIM == 3)
+  // spherical shell: the sources of the covered cells cut by the interface are needed (SolverShell.cpp, refreshGap); their state is reset
+  if (!m_is_shell && m_coupling.r_interface > 0.0 && lev < static_cast<int>(m_coupling.gap.size()) && m_coupling.gap[lev].ba == ba &&
+      m_coupling.gap[lev].dm == dm) {
+    for (const auto &c : m_coupling.gap[lev].cells) if (c.w > 0.0) mask.array(c.box)(c.i, c.j, c.k) = 0;
+  }
+#endif
   return mask;
+}
+
+/// Spherical shell: the change of the content of the interface gaps by the stiff sources (sign 1 before, -1 after them)
+void AmrMultifluidSolver::countStiffGap(int lev, Real sign) {
+  if (m_is_shell || !(m_coupling.r_interface > 0.0)) return;
+  const std::vector<Real> q = gapContent(lev);
+  for (std::size_t c = 0; c < q.size(); ++c) m_coupling.entered[c] += sign * q[c];
 }
 
 /**
@@ -893,8 +907,10 @@ void AmrMultifluidSolver::advanceStep(Real dt) {
   for (int lev = 0; lev <= finest_level; ++lev) {
     prepareAmbipolarStiff(lev, m_cum_time, 0.5 * dt, /*second_half=*/false);
     const amrex::iMultiFab skip = buildStiffSkipMask(lev);
+    countStiffGap(lev, 1.0);
     m_source_manager.solveStiffSources(m_state, lev, 0.5 * dt, geom[lev],
                                        m_cum_time, &m_step_cvode_stats, &skip);
+    countStiffGap(lev, -1.0);
     applyGyroCoupling(lev, m_cum_time + 0.5 * dt, 0.5 * dt);
     applyInternalBoundary(lev, m_cum_time + 0.5 * dt);
     enforceLevelFloors(lev, m_cum_time + 0.5 * dt, 0, false);
@@ -1170,8 +1186,10 @@ void AmrMultifluidSolver::advanceStep(Real dt) {
     prepareAmbipolarStiff(lev, m_cum_time + dt, 0.5 * dt, /*second_half=*/true);
     const amrex::iMultiFab skip = buildStiffSkipMask(lev);
     // the second half step integrates over [t + dt/2, t + dt]: the sources receive the time of its start
+    countStiffGap(lev, 1.0);
     m_source_manager.solveStiffSources(m_state, lev, 0.5 * dt, geom[lev],
                                        m_cum_time + 0.5 * dt, &m_step_cvode_stats, &skip);
+    countStiffGap(lev, -1.0);
     applyInternalBoundary(lev, m_cum_time + dt);
     enforceLevelFloors(lev, m_cum_time + dt, 0, false);
   }
@@ -1283,7 +1301,9 @@ void AmrMultifluidSolver::stiffHalfStepLevel(int lev, Real time, Real dt_half, b
   const amrex::iMultiFab skip = buildStiffSkipMask(lev);
   // `time` is the time of the state; the second half step (gyro_first) integrates over [time - dt_half, time], so the sources
   // receive the time of the start of the integration
+  countStiffGap(lev, 1.0);
   m_source_manager.solveStiffSources(m_state, lev, dt_half, geom[lev], gyro_first ? time - dt_half : time, &m_step_cvode_stats, &skip);
+  countStiffGap(lev, -1.0);
   if (!gyro_first) applyGyroCoupling(lev, t_state, dt_half);
   applyInternalBoundary(lev, t_state);
   enforceLevelFloors(lev, t_state, 0, false);
