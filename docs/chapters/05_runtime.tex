@@ -15,7 +15,7 @@ mpirun -np N ./tulip deck.params [key=value ...]
 # the grids at t = 0, shared among 1024 ranks
 mpirun -np 4 ./tulip deck.params --grid-layout 1024
 \end{lstlisting}
-The deck comes first, before any \code{key=value}; only the options that begin with \code{-{}-} may stand anywhere on the line. A bare \code{./tulip}, without any argument, reads \file{tulip.params} of the current directory.
+The deck comes first, before any \code{key=value}; only the options that begin with \code{-{}-} may stand anywhere on the line. A bare \code{./tulip}, without any argument, reads \file{tulip.params} of the current directory. An option that TULIP does not know stops the run with a message, so a misspelled \code{-{}-check} does not start a simulation. \code{./tulip -{}-help} prints a summary of the options.
 
 \paragraph{Changing keys on the command line.} Every argument \code{key=value} after the deck sets a key, with its full name (Section~\ref{sec:deck}), and wins over the value in the deck:
 \begin{lstlisting}[language=bash]

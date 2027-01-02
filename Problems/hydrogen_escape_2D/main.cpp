@@ -18,10 +18,30 @@
 #include <src/Core/ParameterSet.H>
 #include <src/Numerics/GridLayout.H>
 #include <src/Core/ProblemInterface.H>
+#include <cctype>
+#include <climits>
 #include <fstream>
 #include <filesystem>
 #include <cstdlib>
 #include <iostream>
+#include <string>
+
+/// Text of --help, also printed after a wrong option
+static const char* const usage =
+    "Usage: tulip [deck] [options] [key=value ...]\n"
+    "  deck             parameter file; without it, tulip.params of the current directory\n"
+    "  key=value        takes precedence over the deck, e.g. tulip.cfl=0.3 amr.max_level=1 problem.<key>=2 stop_time=0.1\n"
+    "Options:\n"
+    "  --check          read the deck, build the physics and stop: no grid is created and no step is taken\n"
+    "  --grid-layout N  print the grids at t = 0 and their distribution over N ranks, and stop\n"
+    "  --help-params    list every key of the deck and stop\n"
+    "  --help, -h       print this text and stop\n";
+
+/// Message of a wrong command line; returns the exit code of the run
+static int usageError(const std::string& what) {
+    std::cerr << "Tulip: " << what << "\n" << usage;
+    return 2;
+}
 
 /// Writes the effective configuration to tulip_used.inputs (AMReX inputs format, usable as a deck): every ParmParse entry as
 /// the run read it (deck, command line, defaults that the problem declared), then the core defaults that the deck did not set.
@@ -52,19 +72,39 @@ static void writeUsedInputs() {
  */
 int main(int argc, char* argv[]) {
     // Options of TULIP itself (not AMReX): removed from the argument list before AMReX sees it
+    //   --help, -h      the text above
     //   --help-params   list every key of the deck (core table and the keys the problem declares) and exit
     //   --check         read the deck, build the physics and stop: unknown keys, bad values and missing hooks are reported
     //                   without creating a grid or stepping
     //   --grid-layout N the grids that the deck creates at t = 0 and their load balance on N ranks, without allocating the state
+    // Any other argument that looks like an option stops the run: AMReX would take it as a further value of the key before it, and
+    // a misspelt --check would start the simulation. What follows a "--" is not read, here as in AMReX.
     bool opt_help_params = false, opt_check = false;
     int opt_layout = 0;
     {
         int n = 1;
         for (int i = 1; i < argc; ++i) {
-            const std::string a = argv[i];
-            if (a == "--help-params") opt_help_params = true;
+            const std::string a = argv[i], before = argv[i - 1];
+            const bool is_value = (i > 1 && !before.empty() && before.back() == '=');   // "key = -x" in separate words
+            if (a == "--") {
+                while (i < argc) argv[n++] = argv[i++];
+                break;
+            }
+            if (a == "--help" || a == "-h") { std::cout << usage; return 0; }
+            else if (a == "--help-params") opt_help_params = true;
             else if (a == "--check") opt_check = true;
-            else if (a == "--grid-layout" && i + 1 < argc) opt_layout = std::atoi(argv[++i]);
+            else if (a == "--grid-layout") {
+                const std::string ranks = (i + 1 < argc) ? argv[++i] : "";
+                char* end = nullptr;
+                const long value = std::strtol(ranks.c_str(), &end, 10);
+                if (ranks.empty() || *end != '\0' || value < 1 || value > INT_MAX) {
+                    return usageError("--grid-layout needs the number of ranks, a positive integer" + (ranks.empty() ? std::string() : ", not '" + ranks + "'"));
+                }
+                opt_layout = static_cast<int>(value);
+            }
+            else if (!is_value && a.size() > 1 && a[0] == '-' && (a[1] == '-' || std::isalpha(static_cast<unsigned char>(a[1])))) {
+                return usageError("unknown option " + a);
+            }
             else argv[n++] = argv[i];
         }
         argc = n;
