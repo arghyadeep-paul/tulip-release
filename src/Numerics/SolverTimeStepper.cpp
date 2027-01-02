@@ -626,7 +626,7 @@ Real AmrMultifluidSolver::computeTimeStep(int lev) {
   auto const &mag_mf = m_state.magneticField(lev);
 
   // Pre-accumulate total plasma density rho_plasma across all charged species
-  // (Eq. 127, ch04) to evaluate the shared Alfven speed v_A^2 = B^2 / rho_plasma
+  // to evaluate the shared Alfven speed v_A^2 = B^2 / rho_plasma
   amrex::MultiFab rho_plasma_mf(mag_mf.boxArray(), mag_mf.DistributionMap(), 1,
                                 0);
   rho_plasma_mf.setVal(0.0);

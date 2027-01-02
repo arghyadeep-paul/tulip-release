@@ -267,7 +267,7 @@ void AmrMultifluidSolver::setup() {
   // with and is not used
   m_pressure_split = m_pressure_split_requested && (m_state.registry().numSpecies() >= 2) &&
                      m_physics_config.enable_collisional_coupling;
-  // Coupled dissipation (tulip.coupled_dissipation, part B of the design note): the same conditions
+  // Coupled dissipation (tulip.coupled_dissipation; user guide, section "Reducing the numerical mixing of species"): the same conditions
   m_coupled_dissipation = m_coupled_dissipation_requested && (m_state.registry().numSpecies() >= 2) &&
                           m_physics_config.enable_collisional_coupling;
   if (m_pressure_split || m_coupled_dissipation) {

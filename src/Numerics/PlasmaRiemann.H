@@ -7,7 +7,7 @@
  * @file PlasmaRiemann.H
  * @brief HLL Riemann solvers of the split multi-fluid GLM-MHD formulation (default build).
  *
- * Formulation (see docs, chapter 4 and 9):
+ * Formulation (user guide, chapters "The Physical Model" and "Numerical Methods"):
  *   - Every species (charged or neutral) carries ONLY hydrodynamic variables
  *     (rho_s, rho_s u_s, E_s = e_s + rho_s u_s^2 / 2). Magnetic energy belongs to the field.
  *   - All charged species are coupled to ONE magnetic field. The field is frozen into the
@@ -29,7 +29,7 @@
  *
  * Electron pressure (electron_model = evolved). The electron pressure p_e does NOT enter any flux of this
  * file: it acts as the ambipolar force -f_s grad p_e, a source of the ion momentum equations that the solver
- * assembles from the face value of p_e (AmrMultifluidSolver::computeElectronFluxes). The only place where
+ * assembles from the face value of p_e (AmrMultifluidSolver::computeFaceFluxes, assembleRHS). The only place where
  * p_e enters the Riemann solver is the signal speed: the plasma fast speed c_f of the dissipation terms is
  * built from the ion-acoustic speed c_ia^2 = (gamma_b p_b + gamma_e p_e) / rho_b, so that the numerical
  * dissipation of the HLL fluxes acts on the waves that the ambipolar force supports (`ge_pe_L`, `ge_pe_R`
