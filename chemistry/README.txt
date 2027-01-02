@@ -201,8 +201,8 @@ The data files the script reads, and where they are:
 
     File                                     Source
     ---------------------------------------  ------------------------------------------------------------------------------------------------------
-    rr_clist_K, rr_cfout_K.gz                https://amdpp.phys.strath.ac.uk/tamoc/RR/ (Badnell RR fits, 2023-05-11)
-    dr_clist_K, dr_cfout_K.gz                https://amdpp.phys.strath.ac.uk/tamoc/DR/ (Badnell DR fits, 2023-05-12)
+    rr_clist_K, rr_cfout_K.gz                https://amdpp.phys.strath.ac.uk/tamoc/RR/ (Badnell RR fits, 2023-05-11; there clist_K, cfout_K.gz)
+    dr_clist_K, dr_cfout_K.gz                https://amdpp.phys.strath.ac.uk/tamoc/DR/ (Badnell DR fits, 2023-05-12; there clist_K, cfout_K.gz)
     cfit.f, rrfit.f, phfit2.f                https://www.pa.uky.edu/~verner/dima/ (col/, rec/, photo/)
     ctiondata.dat, ctrecombdata.dat, ct.cpp  Cloudy (https://gitlab.nublado.org/cloudy/cloudy): data/, source/atmdat_char_tran.cpp
     savin2002.txt, mazzotta1998.txt          the text of arXiv astro-ph/0109356 and astro-ph/9806391
