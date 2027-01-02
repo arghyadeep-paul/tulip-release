@@ -168,7 +168,7 @@ The keys are given with their full names. In a deck they are usually written wit
 
 \Needspace{15\baselineskip}
 \section{Keys read by AMReX}
-AMReX reads further keys of its own \citep{zhang2019amrex,zhang2021amrex}. A deck may contain any of them, since the key check accepts every key that AMReX reads. Among the useful ones are \key{amr.grid\_eff}, the smallest fraction of tagged cells in a new box (Section~\ref{sec:mesh_keys}); \key{DistributionMapping.strategy}, the way boxes are distributed among the ranks (Section~\ref{sec:cmdline}); and \key{amrex.fpe\_trap\_invalid} and \key{amrex.init\_snan}, which help to find the use of uninitialized data. The AMReX documentation lists them all.
+AMReX reads further keys of its own \citep{zhang2019amrex,zhang2021amrex}. A deck may contain any of them whose name has no capital letters, since the key check accepts every key that AMReX reads. Among the useful ones are \key{amr.grid\_eff}, the smallest fraction of tagged cells in a new box (Section~\ref{sec:mesh_keys}), and \key{amrex.fpe\_trap\_invalid} and \key{amrex.init\_snan}, which help to find the use of uninitialized data. A key whose name contains capital letters can only be given on the command line, because the deck converts key names to lower case. An example is \key{DistributionMapping.strategy}, the way boxes are distributed among the ranks (Section~\ref{sec:cmdline}). The AMReX documentation lists them all.
 
 \Needspace{15\baselineskip}
 \section{Removed keys}
