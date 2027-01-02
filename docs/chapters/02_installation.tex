@@ -72,7 +72,7 @@ The first build of a problem compiles AMReX and takes a few minutes; later build
 \toprule
 Option & Effect \\
 \midrule
-\code{DIM=1}, \code{DIM=2}, \code{DIM=3} & the number of space dimensions (default: the problem's \file{GNUmakefile}). In 1D the hooks receive $y=z=0$ and must not read neighbours along $y$ or $z$; with refinement, a 1D problem needs a \code{ProblemTagCell} of its own, because the default one also compares neighbours along $y$ (Section~\ref{sec:tagging}). On one level a 1D build gives the same result, bit for bit, as the equivalent planar 2D problem \\
+\code{DIM=1}, \code{DIM=2}, \code{DIM=3} & the number of space dimensions (default: the problem's \file{GNUmakefile}). In 1D the hooks receive $y=z=0$ and must not read neighbours along $y$ or $z$, which do not exist. On one level a 1D build gives the same result, bit for bit, as the equivalent planar 2D problem \\
 \code{USE\_MPI=TRUE|FALSE} & MPI build (default) or serial build \\
 \code{COMP=gnu|llvm|intel} & the compiler suite of AMReX (default: \code{llvm} on macOS, \code{gnu} elsewhere) \\
 \code{DEBUG=TRUE} & no optimization; AMReX's assertions and bound checks are on \\

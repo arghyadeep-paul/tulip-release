@@ -158,10 +158,10 @@ The default criterion refines a cell where the density of a species jumps across
 \begin{equation}
 |\rho_{i+1}-\rho_{i-1}|>\epsilon\,\min(\rho_{i+1},\rho_{i-1}),
 \end{equation}
-and likewise along $y$ and $z$. The threshold $\epsilon$ is $0.1$; a problem that declares the parameter \code{amr\_thresh} can set it in the deck.
+and likewise along $y$ and $z$, as far as the build has these dimensions. The threshold $\epsilon$ is $0.1$; a problem that declares the parameter \code{amr\_thresh} can set it in the deck.
 
 \begin{caution}
-The default criterion reads the neighbours along $y$ even in a 1D build, where they do not exist. A 1D problem with refinement must therefore write its own \code{ProblemTagCell}, which compares neighbours along $x$ only.
+A \code{ProblemTagCell} of your own must read only neighbours that exist: along $x$ in a 1D build, along $x$ and $y$ in 2D. Put a comparison along $y$ between \code{\#if (AMREX\_SPACEDIM >= 2)} and \code{\#endif}, and one along $z$ between \code{\#if (AMREX\_SPACEDIM == 3)} and \code{\#endif}, if the problem may be built in fewer dimensions.
 \end{caution}
 
 \section{Boundary states}
