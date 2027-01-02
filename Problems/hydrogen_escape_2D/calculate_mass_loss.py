@@ -11,7 +11,7 @@ The 2D mass-loss rate of Gillet et al. (2025, Sect. 3.3) through a circle of rad
 i.e. the flux through a cylinder of height 2 R_p. The integral is the sum of rho v.r_hat dA / w over the cells of the ring
 |r_cell - r| < w / 2 (w = --width in R_p), every point of the domain counted once at its finest level (tupy leaves), and
 rho v is summed over the species (H+ and H). Output in g/s; the code units come from tulip_used.inputs (written by every run)
-if it exists, else from the defaults of GilletSetup.H.
+if it exists, else from the defaults of HydrogenSetup.H.
 
 Needs numpy and tupy.py (postprocessing/ of the TULIP tree; found there automatically, or copy it next to this script).
 """
@@ -28,13 +28,13 @@ except ImportError:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "postprocessing"))
     import tupy
 
-G_CGS = 6.67430e-8          # GilletSetup.H
+G_CGS = 6.67430e-8          # HydrogenSetup.H
 M_JUP = 1.89813e30
 SPECIES = ("H+", "H")
 
 
 def code_units(inputs_path):
-    """rho0, L0, V0, t0 [CGS] of the run (GilletSetup.H: L0 = R_p, V0 = sqrt(G M_p / R_p))."""
+    """rho0, L0, V0, t0 [CGS] of the run (HydrogenSetup.H: L0 = R_p, V0 = sqrt(G M_p / R_p))."""
     keys = {"problem.L0_cgs": 3.85e9, "problem.rho0_cgs": 1.326e-10, "problem.planet_mass_MJ": 0.05}
     if inputs_path and os.path.exists(inputs_path):
         params = tupy.read_inputs(inputs_path)

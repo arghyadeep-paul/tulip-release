@@ -43,7 +43,8 @@ level_schedule = 0 0  15 1  35 2  42 3  43 4   # t0 L0 t1 L1 ...: from t = 0 onl
 # Gillet et al. (2025), Sect. 2.3: the stellar wind enters at x_min; the other edges have zero gradient for rho, P, x_HI
 # and for the velocity if the flow leaves the box ('diode': zero normal velocity if it would enter).
 # In the corotating frame the wind also crosses y_max (v_y = v_w y/r - Omega (x + a): -6 ... -9 at y = +20, about +2 ... -7 at
-# y = +60, depending on x): the gas that enters gets the wind state (GilletSetup.H, ProblemUserBoundary) ('open_inflow'),
+# y = +60, depending on x). This deck keeps the condition of the paper there, 'diode': the wind enters only at x_min. With
+# yhi = open_inflow the gas that enters gets the wind state (ProblemUserBoundary, icbc.cpp; hydrogenWind, HydrogenSetup.H), and
 # where the flow leaves it passes out with zero gradient.
 xlo             = userdef
 xhi             = diode
@@ -65,12 +66,12 @@ file                   = hydrogen_ambipolar.chem   # species, reactions, spectru
 # ------------------------------------------------------------------------------
 # Gillet, Strugarek & Garcia Munoz (2025, A&A 696, A64), case M0.05 (Table 1).
 # Only PHYSICAL inputs are given here; the code units and every derived number (V0, t0, P0, T0, M*/Mp, a/Rp, Omega,
-# wind density, speed and pressure, planet pressure) are computed from them in GilletSetup.H and printed at start-up:
+# wind density, speed and pressure, planet pressure) are computed from them in HydrogenSetup.H and printed at start-up:
 #   L0 = Rp, rho0 = base density, V0 = sqrt(G Mp / Rp) = 1.2827e6 cm/s, t0 = 3001.5 s, P0 = 218.17 dyn/cm^2,
 #   T0 = 19932 K, M*/Mp = 20863, a/Rp = 174.85, Omega = sqrt(G M* / a^3) = 0.06247 (rotation about the star).
 # Electrons are an evolved fluid (electron_model = evolved, physics.cpp): own temperature T_e, quasi-neutral n_e = n_H+, and the
 # ambipolar force -grad p_e acts on the plasma (AmbipolarSplitSource). The H+ fluid has the ION pressure n_i k T_i. Photo-heating
-# and cooling act on the electrons; they exchange heat with H+ (Coulomb) and H (elastic) (GilletElectrons.H). With the wind and
+# and cooling act on the electrons; they exchange heat with H+ (Coulomb) and H (elastic) (hydrogen_ambipolar.chem). With the wind and
 # the planet the electrons start at the temperature of the ions (T_e = T_i); wind_pressure_factor below sets the wind T_i = T_e.
 # ------------------------------------------------------------------------------
 
@@ -79,7 +80,7 @@ L0_cgs                 = 3.85e9     # [cm] Rp = 0.55 R_J (R_J = 7e9 cm); code le
 rho0_cgs               = 1.326e-10  # [g/cm^3] code density unit (the base density stated in Sect. 2.3; UNIT_DENSITY of the PLUTO run)
 planet_mass_MJ         = 0.05       # [M_J]
 planet_radius          = 1.0        # [Rp] radius of the inner boundary
-# Base of the atmosphere as in the PLUTO run of the paper (pluto.ini, init.c; GilletSetup.H): the region r <= Rp is reset at
+# Base of the atmosphere as in the PLUTO run of the paper (pluto.ini, init.c; HydrogenSetup.H): the region r <= Rp is reset at
 # every step to rho = 0.15 rho0 exp[20 (Rp/r - 1)] (constant below 0.7 Rp), neutral, 1100 K: 2.0e-11 g/cm^3 and 1.8 microbar
 # at Rp, as in the data and in Fig. 3. Sect. 2.3 states 1.326e-10 g/cm^3 and 12 microbar instead (planet_base_density = 1).
 planet_base_density    = 0.15       # [rho0] RHO_O of pluto.ini
