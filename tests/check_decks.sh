@@ -1,11 +1,14 @@
 #!/bin/bash
 # Reads EVERY deck of every problem with `tulip --check` (unknown keys, bad values, missing hooks stop the run) in a build of the
 # right dimension (2D or 3D from the deck). Builds in <out-dir> (scratch); AMReX objects are seeded as in run_regression.sh.
+# <out-dir> has the layout of the repository, Problems/<problem>.<dim> and chemistry (a link), so that a deck finds the files that
+# it names relative to its directory, such as ../../chemistry/hhe_deuterium.chem.
 #   tests/check_decks.sh <out-dir> [problem ...]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: check_decks.sh <out-dir> [problem ...]}; shift
-mkdir -p "$out"; out=$(cd "$out" && pwd)
+mkdir -p "$out/Problems"; out=$(cd "$out" && pwd)
+ln -sfn "$here/chemistry" "$out/chemistry"
 export AMREX_HOME=${AMREX_HOME:-$here/amrex} SUNDIALS_ROOT=${SUNDIALS_ROOT:-$here/sundials}
 seed2=${SEED_BUILD:-$here/Problems/blast_2d/tmp_build_dir}
 seed3=${SEED_BUILD_3D:-$here/Problems/orszag_tang_3d/tmp_build_dir}
@@ -18,7 +21,7 @@ for p in $list; do
         # dimension from n_cell: two values, or three with a last value of 1, is a 2D deck
         dim=$(awk -F= '/^[[:space:]]*(n_cell|amr.n_cell)[[:space:]]*=/ {sub(/#.*/,"",$2); n=split($2,a," "); print (n==2 || (n==3 && a[3]==1)) ? 2 : 3; exit}' "$deck")
         [ "$dim" = 2 ] || [ "$dim" = 3 ] || dim=2
-        w="$out/$p.$dim"
+        w="$out/Problems/$p.$dim"
         if [ ! -d "$w" ]; then
             mkdir -p "$w"
             (cd "$here/Problems/$p" && tar cf - --exclude tmp_build_dir --exclude 'plt*' --exclude '*.ex' --exclude 'tulip@' --exclude '*.png' --exclude '*.params' .) | (cd "$w" && tar xf -)
@@ -33,7 +36,7 @@ for p in $list; do
         if (cd "$w" && mpirun -np 1 ./tulip --check "$deck" > "chk_$(basename "$deck").log" 2>&1); then
             echo "[decks] $p/$(basename "$deck") (${dim}D): ok"
         else
-            echo "[decks] $p/$(basename "$deck") (${dim}D): FAILED"; grep -m3 -A3 "Abort::" "$w/chk_$(basename "$deck").log" | cut -c1-230; status=1
+            echo "[decks] $p/$(basename "$deck") (${dim}D): FAILED"; grep -a -m3 -A3 "Abort::" "$w/chk_$(basename "$deck").log" | cut -c1-230; status=1
         fi
     done
 done
