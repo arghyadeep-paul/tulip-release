@@ -415,6 +415,10 @@ def main():
     ap.add_argument("--exe", required=True); ap.add_argument("--work", required=True); ap.add_argument("--figs", default=None)
     ap.add_argument("--exe-none", required=True, help="electron_test built with  make ELECTRON_MODEL=None  (the electron model is fixed at build time)")
     a = ap.parse_args()
+    # every run starts in a directory of its own: paths given relative to the present directory must become absolute
+    for key in ("exe", "exe_none", "work", "figs"):
+        if getattr(a, key):
+            setattr(a, key, os.path.abspath(getattr(a, key)))
     global NONE_EXE
     NONE_EXE = a.exe_none
     os.makedirs(a.work, exist_ok=True)
