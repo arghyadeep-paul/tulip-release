@@ -12,7 +12,7 @@
  *         under src/ and in the problem directory is compiled without editing any makefile.
  * Step 2: Register it at the end of that .cpp (the hooks it cannot work without, and the optional ones, are declared with Hook ids):
  *
- *         TULIP_REGISTER_ENGINE(my_engine, "what it does", (Hook::CollisionRate), (),
+ *         TULIP_REGISTER_ENGINE(my_engine, "what it does", (Tulip::Hook::CollisionRate), (),
  *                               [](Tulip::EngineContext& ctx) -> std::shared_ptr<Tulip::SourceTerm> {
  *                                   return std::make_shared<MyEngine>(ctx.params);
  *                               })

@@ -14,7 +14,7 @@
  *   2. register it at the end of that .cpp:
  *
  *        TULIP_REGISTER_ENGINE(my_engine, "what it does",
- *                              (Hook::CollisionRate),            // hooks the engine cannot work without (may be empty: ())
+ *                              (Tulip::Hook::CollisionRate),     // hooks the engine cannot work without (may be empty: ())
  *                              (),                                // hooks the problem may implement, otherwise a default applies
  *                              [](const Tulip::EngineContext& ctx) { return std::make_shared<MyEngine>(ctx.params); });
  *
