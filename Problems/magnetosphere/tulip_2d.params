@@ -5,7 +5,7 @@
 #   mpirun -np 6 ./tulip tulip_2d.params
 #
 # Noon-midnight meridional plane: code x = Sun-planet line (Sun at -x),
-# code y = dipole axis (north), code z = dawn-dusk (out of plane). 2D line dipole.
+# code y = dipole axis (north), code z = dawn-dusk (out of plane, +z = dusk). 2D line dipole.
 # NOTE: plotfile Bx/By/Bz contain the TOTAL magnetic field B = B0 + B1 automatically.
 # NOTE: only this file is read (tulip.params is not): every [problem] key the 2D run needs is listed here.
 # ==============================================================================

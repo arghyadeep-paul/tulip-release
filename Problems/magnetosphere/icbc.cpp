@@ -15,9 +15,10 @@
  *     front is a tangential discontinuity, so div(B1) = 0 everywhere at t = 0.
  *
  * Geometry by dimension:
- *   - 3D : dipole axis along +z (north), IMF clock angle measured in the y-z plane.
+ *   - 3D : dipole axis along +z (north), IMF clock angle measured in the y-z plane from +z towards +y. The Sun is at -x, so
+ *          +y points to dawn (GSM y = -y): a clock angle of 90 deg is a dawnward IMF.
  *   - 2D : noon-midnight meridional plane; code y is the dipole axis (north), the
- *          out-of-plane code z plays the role of the dawn-dusk direction. The dipole is
+ *          out-of-plane code z plays the role of the dawn-dusk direction, +z pointing to dusk. The dipole is
  *          the 2D line dipole (|B| ~ 1/r^2).
  *
  * Every function here runs on the device (AMREX_GPU_HOST_DEVICE); no I/O, no heap.
@@ -40,7 +41,7 @@ struct MagnetosphereParams {
     Real v_sw;        // solar wind speed (along +x)
     Real p_sw;        // solar wind thermal pressure
     Real bn_imf;      // IMF component along the dipole (north) axis
-    Real bt_imf;      // IMF dawn-dusk component
+    Real bt_imf;      // IMF dawn-dusk component: along +y in 3D (dawn), along +z in 2D (dusk)
     Real M;           // dipole moment magnitude (code units)
     Real r_core;      // dipole regularisation radius (inside the planet)
     Real rho_planet;  // density prescribed inside the planet / at its surface
@@ -62,7 +63,7 @@ MagnetosphereParams getParams(const ProblemParams& params) {
     mp.p_sw = mp.rho_sw * mp.v_sw * mp.v_sw / (kGamma * mach_s * mach_s);
     // Alfven speed v_A = |B| / sqrt(rho)  (code magnetic pressure is B^2 / 2)
     const Real b_imf = mp.v_sw * std::sqrt(mp.rho_sw) / mach_a;
-    // Clock angle: 0 = northward, 180 = southward, 90 = duskward (dawn-dusk)
+    // Clock angle: 0 = northward, 180 = southward, 90 = along +y in 3D (dawnward), along +z in 2D (duskward)
     mp.bn_imf = b_imf * std::cos(clock);
     mp.bt_imf = b_imf * std::sin(clock);
 
@@ -99,11 +100,11 @@ void solarWindState(const MagnetosphereParams& mp,
     prim.pressure = mp.p_sw;
     mag.Bx  = 0.0;
 #if (AMREX_SPACEDIM == 3)
-    mag.By  = mp.bt_imf;   // dawn-dusk
+    mag.By  = mp.bt_imf;   // dawn-dusk (+y: dawn)
     mag.Bz  = mp.bn_imf;   // north
 #else
     mag.By  = mp.bn_imf;   // north (in-plane dipole axis)
-    mag.Bz  = mp.bt_imf;   // dawn-dusk (out of plane)
+    mag.Bz  = mp.bt_imf;   // dawn-dusk (out of plane; +z: dusk)
 #endif
     mag.psi = 0.0;
 }

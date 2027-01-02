@@ -62,7 +62,7 @@ rho_sw        = 1.0
 v_sw          = 1.0
 mach_sonic    = 5.0
 mach_alfven   = 5.0
-imf_clock_deg = 180.0              # 0 = northward, 180 = southward, 90 = dawn-dusk
+imf_clock_deg = 180.0              # 0 = northward, 180 = southward, 90 = along +y (dawnward, as the Sun is at -x)
 x_front       = -8.0               # initial position of the solar wind / IMF front
 
 # --- AMR (only used if max_level > 0) -------------------------------------

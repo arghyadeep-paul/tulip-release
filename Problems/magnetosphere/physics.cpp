@@ -31,7 +31,7 @@ void ProblemDeclareParameters(ParameterSet& p) {
     p.declare("v_sw", 1.0, "solar-wind speed (along +x)").min(0.0);
     p.declare("mach_sonic", 5.0, "sonic Mach number of the solar wind").min(0.0);
     p.declare("mach_alfven", 5.0, "Alfven Mach number of the solar wind (sets the IMF strength)").min(0.0);
-    p.declare("imf_clock_deg", 180.0, "IMF clock angle [deg]: 0 northward, 180 southward, 90 dawn-dusk");
+    p.declare("imf_clock_deg", 180.0, "IMF clock angle [deg]: 0 northward, 180 southward, 90 along +y in 3D (dawnward), along +z in 2D (duskward)");
     p.declare("x_front", -8.0, "initial position of the solar-wind / IMF front");
     p.group("refinement (icbc.cpp)");
     p.declare("tag_radius", 0.0, "refine everything within this radius of the planet (0: off)").min(0.0);
