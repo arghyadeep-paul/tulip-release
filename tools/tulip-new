@@ -34,7 +34,7 @@
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 
-usage() { sed -n 2,40p "$0"; }
+usage() { sed -n '2,/^[^#]/{s/^# \{0,1\}//p;}' "$0"; }   # the comment at the top of this file
 name=""; dim=2; species=""; single=0; dir=""; force=0
 while [ $# -gt 0 ]; do
     case "$1" in

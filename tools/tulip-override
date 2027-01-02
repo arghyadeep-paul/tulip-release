@@ -10,8 +10,10 @@
 # A .cpp of the core (main.cpp, or any .cpp under src/) is copied FLAT into the problem directory; every other file (headers) keeps its path under src/.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
+usage() { sed -n '2,/^[^#]/{s/^# \{0,1\}//p;}' "$0"; }   # the comment at the top of this file
+case "$1" in -h|--help) usage; exit 0 ;; esac
 rel=$1; prob=${2:-.}
-[ -n "$rel" ] || { sed -n 2,12p "$0"; exit 2; }
+[ -n "$rel" ] || { usage; exit 2; }
 [ -f "$here/$rel" ] || { echo "tulip-override: no such file in the core: $rel"; exit 1; }
 prob=$(cd "$prob" && pwd)
 case "$rel" in
