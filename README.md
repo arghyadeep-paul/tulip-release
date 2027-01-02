@@ -141,8 +141,9 @@ This set-up is not in the repository yet; it will be released shortly.
   time step for all levels (`tulip.subcycling = 0`).
 - Spherical shell (3D, optional): the thin base of an atmosphere is solved on a cubed-sphere grid with fine radial and wide angular
   cells, coupled in both directions to the Cartesian grid above it, radiation included ([see below](#the-spherical-shell)).
-- Positivity: the only repair of the state is that of a negative density or a non-positive pressure, after which the species
-  receives the temperature of the other species of its cell; nothing is capped.
+- Positivity: nothing is capped. A negative density left by the refluxing at the edge of a refinement level is refilled from the
+  neighbouring cells, which conserves every species. Any other negative density, and any non-positive pressure, is repaired: the
+  species receives the temperature of the other species of its cell.
 - MPI parallelism. Optional GPU builds go through AMReX (CUDA, HIP, SYCL); see the user guide for what currently runs on GPUs. This will be extended later.
 
 ### The spherical shell

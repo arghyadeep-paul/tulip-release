@@ -44,8 +44,9 @@
 namespace Tulip {
 
 /**
- * @brief Positivity repair of the species of a level (the only modification of a state variable that TULIP makes; the rule is
- * repairCellSpecies, Floors.H). All species of a cell are repaired together:
+ * @brief Positivity repair of the species of a level (the rule is repairCellSpecies, Floors.H). With redistributeOverdraft below, which
+ * moves mass between neighbouring cells after the reflux, it is the only repair of a state variable that TULIP makes. All species of
+ * a cell are repaired together:
  *   - rho_s < 0:                 rho_s = POSITIVITY_FLOOR, at rest, at the gas temperature T_gas;
  *   - rho_s > 0 and e_int <= 0:  the species is given T_gas (momentum and density unchanged);
  *   - rho_s == 0 (vacuum):       untouched;
