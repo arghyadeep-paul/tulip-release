@@ -72,12 +72,12 @@ void ProblemDeclareParameters(ParameterSet& p) {
     p.declare("fB", 0.0, "mass fraction of species B");
     p.declare("fN", 0.0, "mass fraction of the neutral N");
     p.group("initial state");
-    p.declareInt("mode", 0, "0 ion-acoustic wave, 1 shock tube, 2 Orszag-Tang, 3 hydrostatic atmosphere, 4 / 5 electron-temperature structures, 6 two-temperature entropy wave, 7 ion-neutral-electron wave").min(0).max(7);
+    p.declareInt("mode", 0, "0 ion-acoustic wave, 1 shock tube, 2 Orszag-Tang, 3 hydrostatic atmosphere, 4 checkerboard in the electron temperature, 5 uniform plasma with T_e != T_i (relaxation), 6 two-temperature entropy wave, 7 ion-neutral-electron wave").min(0).max(7);
     p.declare("rho0", 1.0, "reference density").min(0.0);
     p.declare("Ti", 1.0, "ion temperature");
     p.declare("Te", 1.0, "electron temperature");
-    p.declare("amp", 1.0e-3, "amplitude of the wave (mode 0, 4, 5)");
-    p.declare("nwave", 1.0, "number of wavelengths in the box (mode 0, 4, 5)");
+    p.declare("amp", 1.0e-3, "amplitude of the wave (modes 0 and 6)");
+    p.declare("nwave", 1.0, "number of wavelengths in the box (modes 0, 6 and 7)");
     p.declare("p_factor", 1.0, "multiplies the pressure: 1 for none / evolved, 1 + Z for EqualTemperature (total pressure of the fluid with its electrons)");
     p.declare("Bx", 0.0, "magnetic field components");
     p.declare("By", 0.0, "");
@@ -91,8 +91,8 @@ void ProblemDeclareParameters(ParameterSet& p) {
     p.declare("Te_L", 1.0, "shock tube: electron temperature left");
     p.declare("Te_R", 0.8, "shock tube: electron temperature right");
     p.declare("gy", 0.0, "acceleration along -y (body force; mode 3, the atmosphere, needs gy > 0)");
-    p.declare("chk", 0.5, "mode 5: amplitude of the electron-temperature structure");
-    p.declare("dxc", 1.0, "mode 5: width of the electron-temperature structure");
+    p.declare("chk", 0.5, "mode 4: amplitude of the 2-dx checkerboard in the electron temperature");
+    p.declare("dxc", 1.0, "mode 4: cell size (the checkerboard changes sign from cell to cell)");
     p.group("electron-species exchange (ProblemElectronExchangeRate)");
     p.declare("nu_ei", 0.0, "electron-ion collision frequency per ion").min(0.0);
     p.declare("nu_en", 0.0, "electron-neutral collision frequency per neutral").min(0.0);
