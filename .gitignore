@@ -88,6 +88,8 @@ tulip_overrides_generated.cpp
 **/tulip_overrides_generated.cpp
 tulip_used.inputs
 **/tulip_used.inputs
+rates.txt
+**/rates.txt
 tulip.*
 !tulip.params
 !**/tulip.params
