@@ -358,7 +358,7 @@ public:
      * face fluxes on all levels, refluxing from fine to coarse, divergences and sources.
      * @param time Current stage time
      * @param dt Time step size
-     * @param[out] rhs_species rhs_species[lev][s]: species RHS (5 components)
+     * @param[out] rhs_species rhs_species[lev][s]: species RHS (6 components)
      * @param[out] rhs_mag rhs_mag[lev]: (Bx, By, Bz, psi) RHS
      * @param rhs_ee Optional RHS of the electron entropy density S_e (= -div of the entropy flux)
      * @param rhs_etot Optional RHS of the total energy sum_s E_s + e_e + B^2/2 (split formulation)

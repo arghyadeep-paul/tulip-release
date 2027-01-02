@@ -22,7 +22,7 @@ namespace Tulip {
 using Real = amrex::Real;
 
 // ============================================================================
-// Conserved Variable Component Index Mapping (5 variables per fluid species)
+// Conserved Variable Component Index Mapping (6 components per fluid species)
 // ============================================================================
 constexpr int D_INDEX   = 0; ///< Component 0: Mass density \f$ \rho_s \f$
 constexpr int MX_INDEX  = 1; ///< Component 1: x-momentum density \f$ \rho_s u_{x,s} \f$

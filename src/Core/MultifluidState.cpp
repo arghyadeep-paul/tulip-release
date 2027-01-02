@@ -23,7 +23,7 @@ void MultifluidState::allocateLevelData(int lev, const amrex::BoxArray& ba, cons
     int num_sp = m_registry.numSpecies();
     m_species_cons[lev].resize(num_sp);
 
-    // Allocate 5-component MultiFabs (\rho, \rho u_x, \rho u_y, \rho u_z, E) for each species
+    // Allocate 6-component MultiFabs (\rho, \rho u_x, \rho u_y, \rho u_z, E, e) for each species
     for (int s = 0; s < num_sp; ++s) {
         m_species_cons[lev][s].define(ba, dm, NUM_FLUID_VARS, nghost);
         m_species_cons[lev][s].setVal(0.0);

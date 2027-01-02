@@ -23,7 +23,8 @@ Symmetric (Strang) splitting of the stiff sources; order reduction for stiff cou
 Stiff integration: CVODE (BDF, modified Newton, dense solver, difference-quotient Jacobian)           SundialsOdeSolver.H/.cpp                                              Hindmarsh et al. 2005; Gardner et al. 2022; Hairer & Wanner 1996
 Explicit Heun-Euler pre-step with embedded error estimate (tulip.ode_optimise)                        SundialsOdeSolver.cpp                                                 Hairer et al. 1993
 RKL2 super time stepping of the ambipolar diffusion (tulip.ambipolar_sts)                             SolverTimeStepper.cpp, SolverDetail.H                                 Meyer et al. 2014
-Total-energy correction; pressure positivity of total-energy MHD at low beta; dual energy (not used)  SolverFloorsEnergy.cpp                                                Balsara & Spicer 1999; Bryan et al. 1995
+Total-energy correction; pressure positivity of total-energy MHD at low beta                          SolverFloorsEnergy.cpp                                                Balsara & Spicer 1999
+Dual energy: internal energy advanced beside the total energy (tulip.dual_energy)                     Floors.H, TraceSpecies.H, SolverFloorsEnergy.cpp                      Bryan et al. 1995; Bryan et al. 2014
 Immersed bodies (state-masked staircase cells), as the internal boundaries of PLUTO                   SolverBoundaries.cpp                                                  Mittal & Iaccarino 2005; Mignone et al. 2007
 Spherical shell: equiangular cubed sphere                                                             src/Shell/, SolverShell.cpp                                           Ronchi et al. 1996
 Spherical shell: hydrostatic (well-balanced) reconstruction along the radius                          CellMetric.H, SolverRHS.cpp                                           Botta et al. 2004; Kaeppeli & Mishra 2016
@@ -48,6 +49,7 @@ References
 - Botta, N., et al. 2004, Journal of Computational Physics, 196, 539. doi:10.1016/j.jcp.2003.11.008
 - Braginskii, S. I. 1965, in Reviews of Plasma Physics (Consultants Bureau), 205-311
 - Bryan, G. L., et al. 1995, Computer Physics Communications, 89, 149. doi:10.1016/0010-4655(94)00191-4
+- Bryan, G. L., et al. 2014, The Astrophysical Journal Supplement Series, 211, 19. doi:10.1088/0067-0049/211/2/19
 - Burgers, J. M. 1969, Flow Equations for Composite Gases (Academic Press)
 - Colonius, T. 2004, Annual Review of Fluid Mechanics, 36, 315. doi:10.1146/annurev.fluid.36.050802.121930
 - Davis, S. F. 1988, SIAM Journal on Scientific and Statistical Computing, 9, 445. doi:10.1137/0909030

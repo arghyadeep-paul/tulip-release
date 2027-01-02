@@ -6,7 +6,7 @@
  *
  * References:
  *   Balsara & Spicer (1999), J. Comput. Phys. 149, 270: pressure positivity of total-energy MHD schemes at low beta.
- *   Bryan, Norman, Stone, Cen & Ostriker (1995), Comput. Phys. Commun. 89, 149: the dual-energy alternative (not used).
+ *   Bryan, Norman, Stone, Cen & Ostriker (1995), Comput. Phys. Commun. 89, 149: the dual-energy scheme (tulip.dual_energy).
  *   Einfeldt, Munz, Roe & Sjogreen (1991), J. Comput. Phys. 92, 273: positivity of HLL, which the full step does not inherit.
  *   Glocer et al. (2009), J. Geophys. Res. 114, A12203; Toth, van der Holst, Sokolov, et al. (2012), J. Comput. Phys. 231, 870: multi-ion gyro coupling.
  */

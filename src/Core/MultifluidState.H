@@ -6,7 +6,8 @@
  * @brief Multi-level multi-fluid grid state container managing species MultiFabs and magnetic field MultiFabs.
  * 
  * The `MultifluidState` class manages standard AMReX `MultiFab` grid data structures across all AMR mesh levels:
- * - `m_species_cons[lev][s]`: Conserved fluid variables (5 components: \rho, \rho u_x, \rho u_y, \rho u_z, E) for species `s` at level `lev`.
+ * - `m_species_cons[lev][s]`: Conserved fluid variables (6 components: \rho, \rho u_x, \rho u_y, \rho u_z, E, and the internal energy e of the
+ *   dual-energy scheme) for species `s` at level `lev`.
  * - `m_mag_field[lev]`: Magnetic field variables (4 components: Bx, By, Bz, \psi) at level `lev`.
  * Also provides GPU-launchable state conversion utilities between conserved and primitive variables.
  */
@@ -41,7 +42,8 @@ public:
     // =========================================================================
 
     /// Accessor for non-const species conserved MultiFab at level lev and species index s
-    /// Contains 5 components: rho (density), mx, my, mz (momentum densities), and E (total energy density)
+    /// Contains 6 components: rho (density), mx, my, mz (momentum densities), E (total energy density) and e (advanced internal
+    /// energy density, used with tulip.dual_energy)
     amrex::MultiFab& speciesConserved(int lev, int s) { return m_species_cons[lev][s]; }
     
     /// Accessor for const species conserved MultiFab at level lev and species index s
@@ -83,7 +85,7 @@ public:
     /**
      * @brief Allocates MultiFab memory for level `lev` given BoxArray, DistributionMapping, and ghost cell count.
      * Allocates:
-     * - m_species_cons[lev][s]: 5 components with nghost ghost cells for each species
+     * - m_species_cons[lev][s]: 6 components with nghost ghost cells for each species
      * - m_mag_field[lev]: 4 components with nghost ghost cells for Dedner GLM B-field
      * - m_electron_entropy[lev]: 1 component (S_e) with nghost ghost cells if the electron model is `evolved`
      * @param lev AMR level index
@@ -135,7 +137,7 @@ public:
 
 private:
     SpeciesRegistry m_registry; ///< Internal copy of active species registry
-    amrex::Vector<amrex::Vector<amrex::MultiFab>> m_species_cons; ///< [level][species_index] -> MultiFab (5 comps: rho, mx, my, mz, E)
+    amrex::Vector<amrex::Vector<amrex::MultiFab>> m_species_cons; ///< [level][species_index] -> MultiFab (6 comps: rho, mx, my, mz, E, e)
     amrex::Vector<amrex::MultiFab> m_mag_field;                  ///< [level] -> MultiFab (4 comps: Bx, By, Bz, psi)
     bool m_has_electrons{false};                                 ///< Whether the electron pressure is evolved
     amrex::Vector<amrex::MultiFab> m_electron_entropy;           ///< [level] -> MultiFab (1 comp: S_e)
