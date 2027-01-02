@@ -144,8 +144,8 @@ void ChemistryModel::buildCollisionTable() {
         out.id = static_cast<int>(ids.at(L.name));
         for (size_t i = 0; i < L.p.size() && i < static_cast<size_t>(kCollMaxParams); ++i) out.p[i] = L.p[i];
         if (L.name == "DIFFUSION") {
-            // p = kind, A, s, phi0, S, S', then SCALE, TMAX, pD(TMAX) and the logarithmic slope at TMAX (central difference in
-            // ln T, h = 1e-4): the continuation above TMAX
+            // p = kind, A, s, phi0, S, S', then scale, t_max, pD(t_max) and the logarithmic slope at t_max (central difference in
+            // ln T, h = 1e-4): the continuation above t_max
             out.p[6] = scale;
             out.p[7] = tmax;
             if (tmax > 0.0) {
@@ -154,7 +154,7 @@ void ChemistryModel::buildCollisionTable() {
                 out.p[9] = (std::log(pDBelow(out.p, tmax * std::exp(h))) - std::log(pDBelow(out.p, tmax * std::exp(-h)))) / (2.0 * h);
             }
         } else if (scale != 1.0 || tmax != 0.0) {
-            amrex::Abort("chemistry file " + m_data.path + ", line " + std::to_string(line) + ": SCALE and TMAX belong to DIFFUSION");
+            amrex::Abort("chemistry file " + m_data.path + ", line " + std::to_string(line) + ": scale and t_max belong to the collision law DIFFUSION");
         }
         if (L.name == "PARSER") {
             amrex::Parser p(L.expr);
@@ -187,8 +187,8 @@ void ChemistryModel::buildCollisionTable() {
                              m_data.species[b].name + ")");
             }
             if (L.id == static_cast<int>(CollLaw::Langevin) && !((ia ? m_data.species[b].alpha : m_data.species[a].alpha) > 0.0)) {
-                amrex::Abort("chemistry file " + m_data.path + ": LANGEVIN needs the POLARIZABILITY of the neutral " +
-                             (ia ? m_data.species[b].name : m_data.species[a].name));
+                amrex::Abort("chemistry file " + m_data.path + ": LANGEVIN needs the polarizability of the neutral " +
+                             (ia ? m_data.species[b].name : m_data.species[a].name) + " (key polarizability of its [species] block)");
             }
             t.law[a][b] = L;
             t.ion_first[a][b] = ia ? a : b;

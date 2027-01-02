@@ -129,7 +129,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real evalChain(const RateLawChain& c, R
 // =============================================================================
 enum class CollLaw : int { None = 0, Coulomb, Langevin, Resonant, Diffusion, HardSphere, Parser };
 
-constexpr int kCollMaxParams = 10;   ///< DIFFUSION: pD kind, A, s, phi0, S, S', SCALE, TMAX, pD(TMAX), slope at TMAX
+constexpr int kCollMaxParams = 10;   ///< DIFFUSION: pD kind, A, s, phi0, S, S', scale, t_max, pD(t_max), slope at t_max
 
 struct CollisionLaw {
     int id{0};
@@ -160,14 +160,14 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real nuCoulomb(Real m1, Real Z1, Real T
     return 16.0 * std::sqrt(Const::pi) / 3.0 * n2 * m2 / (m1 + m2) * std::pow(2.0 * Const::k_B * T12 / mu, -1.5) * g * g * lnL;
 }
 
-/// p D_12 [atm cm^2 s^-1] of a DIFFUSION law below its TMAX: PD_POWER A T^s, or PD_MM A T^s / ln(phi0/T)^2 exp(-S/T - S'/T^2)
+/// p D_12 [atm cm^2 s^-1] of a DIFFUSION law below its t_max: PD_POWER A T^s, or PD_MM A T^s / ln(phi0/T)^2 exp(-S/T - S'/T^2)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real pDBelow(const Real* p, Real T) {
     if (p[0] == 0.0) return p[1] * std::pow(T, p[2]);
     const Real L = std::log(p[3] / T);
     return p[1] * std::pow(T, p[2]) / (L * L) * std::exp(-p[4] / T - p[5] / (T * T));
 }
 
-/// p D_12 with SCALE and the continuation above TMAX (power law with the logarithmic slope at TMAX, precomputed in p[8], p[9])
+/// p D_12 with scale and the continuation above t_max (power law with the logarithmic slope at t_max, precomputed in p[8], p[9])
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real pD(const Real* p, Real T) {
     const Real v = (p[7] > 0.0 && T > p[7]) ? p[8] * std::pow(T / p[7], p[9]) : pDBelow(p, T);
     return p[6] * v;
